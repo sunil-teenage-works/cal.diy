@@ -13,6 +13,8 @@ import { isENVDev } from "@calcom/lib/env";
 import prisma from "@calcom/prisma";
 import MarkdownIt from "markdown-it";
 import type { GetServerSidePropsContext } from "next";
+import { captionGrant, transcriptionEnabled } from "../transcription/access";
+import { latestTranscriptDownload } from "../transcription/capture";
 
 const md = new MarkdownIt("default", { html: true, breaks: true, linkify: true });
 
@@ -165,7 +167,9 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
       ).profile
     : null;
 
-  const organizationRepository = { findCalVideoLogoByOrgId: async (_args: { id: number }) => null as string | null };
+  const organizationRepository = {
+    findCalVideoLogoByOrgId: async (_args: { id: number }) => null as string | null,
+  };
 
   const calVideoLogo = profile?.organization
     ? await organizationRepository.findCalVideoLogoByOrgId({ id: profile.organization.id })
@@ -277,6 +281,27 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     isOrganizer,
   });
 
+  const useSoniox = transcriptionEnabled() && videoReference.type === "daily_video";
+  const requiresEmail = bookingObj.eventType?.calVideoSettings?.requireEmailForGuests ?? false;
+  const transcriptAccess =
+    useSoniox && (!requiresEmail || isAttendee || isOrganizer)
+      ? captionGrant(
+          booking.uid,
+          sessionUserId ? String(sessionUserId) : "anonymous",
+          epochTimeFourteenDaysAfter * 1000
+        )
+      : undefined;
+  const canManageTranscript =
+    useSoniox &&
+    !session?.user.impersonatedBy &&
+    booking.user?.id === sessionUserId &&
+    !!sessionUserId &&
+    !bookingObj.eventType?.calVideoSettings?.disableTranscriptionForOrganizer;
+  const transcriptDownload =
+    useSoniox && sessionUserId && !session?.user.impersonatedBy && booking.user?.id === sessionUserId
+      ? await latestTranscriptDownload(booking.uid)
+      : null;
+
   return {
     props: {
       meetingUrl: videoReference.meetingUrl ?? "",
@@ -297,9 +322,14 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
       calVideoLogo,
       loggedInUserName: sessionUserId ? session?.user?.name : undefined,
       showRecordingButton,
-      enableAutomaticTranscription,
+      enableAutomaticTranscription: !useSoniox && enableAutomaticTranscription,
       enableAutomaticRecordingForOrganizer,
-      showTranscriptionButton,
+      showTranscriptionButton: !useSoniox && showTranscriptionButton,
+      useSoniox,
+      transcriptAccess: transcriptAccess ?? null,
+      needsAnonymousTranscriptCredentials: useSoniox && !sessionUserId && !requiresEmail,
+      canManageTranscript,
+      transcriptDownload,
       rediectAttendeeToOnExit: isOrganizer
         ? undefined
         : bookingObj.eventType?.calVideoSettings?.redirectUrlOnExit,

@@ -1,9 +1,10 @@
-import type { GetServerSidePropsContext } from "next";
-
+import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
 import { prisma } from "@calcom/prisma";
-
-import { type inferSSRProps } from "@lib/types/inferSSRProps";
+import type { inferSSRProps } from "@lib/types/inferSSRProps";
+import type { GetServerSidePropsContext } from "next";
+import { transcriptionEnabled } from "../../transcription/access";
+import { latestTranscriptDownload } from "../../transcription/capture";
 
 export type PageProps = inferSSRProps<typeof getServerSideProps>;
 export async function getServerSideProps(context: GetServerSidePropsContext) {
@@ -33,9 +34,19 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     }
   );
 
+  const session = transcriptionEnabled() ? await getServerSession({ req: context.req }) : null;
+  const owner =
+    session?.user.id && !session.user.impersonatedBy
+      ? await prisma.booking.findFirst({
+          where: { uid: booking.uid, userId: session.user.id },
+          select: { uid: true },
+        })
+      : null;
+
   return {
     props: {
       booking: bookingObj,
+      transcriptDownload: owner ? await latestTranscriptDownload(owner.uid) : null,
     },
   };
 }

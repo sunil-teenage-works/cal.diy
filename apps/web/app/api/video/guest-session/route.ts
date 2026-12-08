@@ -1,8 +1,3 @@
-import { defaultResponderForAppDir } from "app/api/defaultResponderForAppDir";
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
-import { z } from "zod";
-
 import {
   generateGuestMeetingTokenFromOwnerMeetingToken,
   updateMeetingTokenIfExpired,
@@ -13,6 +8,11 @@ import { getCalVideoReference } from "@calcom/features/get-cal-video-reference";
 import { VideoCallGuestRepository } from "@calcom/features/video-call-guest/repositories/VideoCallGuestRepository";
 import prisma from "@calcom/prisma";
 import { validateCsrfToken } from "@calcom/web/lib/validateCsrfToken";
+import { captionGrant } from "@lib/video/transcription/access";
+import { defaultResponderForAppDir } from "app/api/defaultResponderForAppDir";
+import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
+import { z } from "zod";
 
 const videoCallGuestWithCsrfSchema = z.object({
   bookingUid: z.string(),
@@ -88,6 +88,10 @@ async function handler(req: NextRequest) {
     guestSessionId: guestSession.id,
     meetingPassword: guestMeetingPassword,
     meetingUrl: videoReference.meetingUrl,
+    transcriptAccess:
+      videoReference.type === "daily_video"
+        ? captionGrant(booking.uid, String(guestSession.id), epochTimeFourteenDaysAfter * 1000)
+        : undefined,
   });
 }
 

@@ -24,6 +24,7 @@ import { DailyProvider, useDailyEvent } from "@daily-co/daily-react";
 import type { getServerSideProps } from "@lib/video/[uid]/getServerSideProps";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalVideoPremiumFeatures } from "../cal-video-premium-features";
+import { SonioxTranscription } from "../soniox-transcription";
 
 export type PageProps = inferSSRProps<typeof getServerSideProps>;
 
@@ -44,13 +45,21 @@ export default function JoinCall(props: PageProps) {
     rediectAttendeeToOnExit,
     requireEmailForGuests,
     isLoggedInUserPartOfMeeting,
+    useSoniox,
+    canManageTranscript,
+    transcriptAccess,
+    needsAnonymousTranscriptCredentials,
+    transcriptDownload,
   } = props;
   const [daily, setDaily] = useState<DailyCall | null>(null);
   const [guestCredentials, setGuestCredentials] = useState<{
     meetingPassword: string;
     meetingUrl: string;
     userName: string;
+    transcriptAccess?: string;
   } | null>(null);
+  const [anonymousAccess, setAnonymousAccess] = useState<string>();
+  const [joinError, setJoinError] = useState(false);
 
   const userNameForCall = overrideName ?? loggedInUserName ?? undefined;
   const hideLoginModal =
@@ -60,6 +69,7 @@ export default function JoinCall(props: PageProps) {
   const activeMeetingPassword = guestCredentials?.meetingPassword ?? meetingPassword;
   const activeMeetingUrl = guestCredentials?.meetingUrl ?? meetingUrl;
   const activeUserName = guestCredentials?.userName ?? userNameForCall;
+  const activeTranscriptAccess = guestCredentials?.transcriptAccess ?? anonymousAccess ?? transcriptAccess;
 
   const createCallFrame = useCallback(
     (userName?: string, password?: string, url?: string) => {
@@ -134,17 +144,39 @@ export default function JoinCall(props: PageProps) {
 
     let callFrame: DailyCall | null = null;
 
-    try {
-      callFrame = createCallFrame(activeUserName, activeMeetingPassword, activeMeetingUrl) ?? null;
+    let disposed = false;
+    const join = async () => {
+      let password = activeMeetingPassword;
+      if (needsAnonymousTranscriptCredentials && transcriptAccess) {
+        try {
+          const result = await fetch("/api/video/transcription/admit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Transcription-Grant": transcriptAccess },
+            body: JSON.stringify({ bookingUid: booking.uid }),
+          });
+          if (result.ok) {
+            const credentials: { token: string; grant: string } = await result.json();
+            password = credentials.token;
+            if (!disposed) setAnonymousAccess(credentials.grant);
+          }
+        } catch {
+          // Preserve room admission when the caption service is unreachable.
+        }
+      }
+      if (disposed) return;
+      callFrame = createCallFrame(activeUserName, password, activeMeetingUrl) ?? null;
+      if (!callFrame) throw new Error("Daily call unavailable");
       setDaily(callFrame);
       setIsCallFrameReady(true);
-
-      callFrame?.join();
-    } catch (error) {
-      console.error("Failed to create or join call:", error);
-    }
+      await callFrame.join();
+    };
+    setJoinError(false);
+    void join().catch(() => {
+      if (!disposed) setJoinError(true);
+    });
 
     return () => {
+      disposed = true;
       if (callFrame) {
         try {
           callFrame.destroy();
@@ -162,6 +194,9 @@ export default function JoinCall(props: PageProps) {
     activeMeetingUrl,
     createCallFrame,
     guestCredentials,
+    booking.uid,
+    needsAnonymousTranscriptCredentials,
+    transcriptAccess,
   ]);
 
   return (
@@ -177,6 +212,20 @@ export default function JoinCall(props: PageProps) {
             showTranscriptionButton={showTranscriptionButton}
           />
         </div>
+      )}
+      {useSoniox && activeTranscriptAccess && isCallFrameReady && (
+        <SonioxTranscription
+          bookingUid={booking.uid}
+          grant={activeTranscriptAccess}
+          organizer={canManageTranscript}
+        />
+      )}
+      {joinError && (
+        <p
+          role="alert"
+          className="fixed top-4 left-1/2 z-30 -translate-x-1/2 rounded-md bg-error p-3 text-error">
+          {t("failed_to_join_call")}
+        </p>
       )}
       <div style={{ zIndex: 2, position: "relative" }}>
         {calVideoLogo ? (
@@ -216,7 +265,11 @@ export default function JoinCall(props: PageProps) {
         />
       )}
 
-      <VideoMeetingInfo booking={booking} rediectAttendeeToOnExit={rediectAttendeeToOnExit} />
+      <VideoMeetingInfo
+        booking={booking}
+        rediectAttendeeToOnExit={rediectAttendeeToOnExit}
+        transcriptDownload={transcriptDownload}
+      />
     </DailyProvider>
   );
 }
@@ -302,6 +355,7 @@ interface LogInOverlayProps {
     meetingPassword: string;
     meetingUrl: string;
     userName: string;
+    transcriptAccess?: string;
   }) => void;
   meetingPassword?: string;
   meetingUrl: string;
@@ -375,12 +429,13 @@ export function LogInOverlay(props: LogInOverlayProps) {
           throw new Error(errorKey || "Failed to create guest session");
         }
 
-        const { meetingPassword, meetingUrl } = await response.json();
+        const { meetingPassword, meetingUrl, transcriptAccess } = await response.json();
 
         onGuestCredentialsReceived({
           meetingPassword,
           meetingUrl,
           userName: trimmedName,
+          transcriptAccess,
         });
 
         setIsOpen(false);
@@ -524,11 +579,12 @@ export function LogInOverlay(props: LogInOverlayProps) {
 interface VideoMeetingInfo {
   booking: PageProps["booking"];
   rediectAttendeeToOnExit?: string | null;
+  transcriptDownload?: string | null;
 }
 
 export function VideoMeetingInfo(props: VideoMeetingInfo) {
   const [open, setOpen] = useState(false);
-  const { booking, rediectAttendeeToOnExit } = props;
+  const { booking, rediectAttendeeToOnExit, transcriptDownload } = props;
   const { t } = useLocale();
 
   const endTime = new Date(booking.endTime);
@@ -559,6 +615,7 @@ export function VideoMeetingInfo(props: VideoMeetingInfo) {
         </p>
         <h3>{t("time_left")}</h3>
         <ProgressBar key={String(open)} endTime={endTime.toISOString()} startTime={startTime.toISOString()} />
+        {transcriptDownload && <Button href={transcriptDownload}>{t("soniox_download")}</Button>}
 
         <h3>{t("who")}:</h3>
         <p>
