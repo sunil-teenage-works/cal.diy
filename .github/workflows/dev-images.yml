@@ -15,6 +15,7 @@ jobs:
     env:
       DEV_WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN || 'https://dev.cal.teenage.works' }}
       DEV_COMMIT: ${{ github.sha }}
+      DEV_IMAGE_BASE_COMMIT: 504f070840c62885e33dd8740998e20dbb711a95
     services:
       build-db:
         image: postgres:18.7-bookworm
@@ -31,7 +32,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Build both development images
+      - name: Build development images
         shell: bash
         run: |
           [[ "$DEV_WEB_ORIGIN" =~ ^https://dev\.[a-z0-9.-]+$ ]] || {
@@ -39,15 +40,29 @@ jobs:
             exit 1
           }
           DEV_IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}/caldiy-dev"
+          base_args=()
+          # Reuse the installed layers when the checkout can be safely overlaid on the deployed base.
+          if git fetch --no-tags --depth=1 origin "$DEV_IMAGE_BASE_COMMIT" &&
+             git diff --quiet --no-renames --diff-filter=DT "$DEV_IMAGE_BASE_COMMIT" HEAD &&
+             git diff --quiet "$DEV_IMAGE_BASE_COMMIT" HEAD -- \
+               package.json ':(glob)**/package.json' yarn.lock .yarnrc.yml .yarn deploy/dev/Dockerfile.dev.dockerignore; then
+            base_args+=(
+              --build-arg "DEV_WEB_BASE_IMAGE=$DEV_IMAGE_PREFIX-web:$DEV_IMAGE_BASE_COMMIT"
+              --build-arg "DEV_API_BASE_IMAGE=$DEV_IMAGE_PREFIX-api:$DEV_IMAGE_BASE_COMMIT"
+            )
+            echo "Reusing installed image layers from $DEV_IMAGE_BASE_COMMIT"
+          fi
           export NEXTAUTH_BUILD_SECRET="$(openssl rand -base64 32)"
           export ENCRYPTION_BUILD_KEY="$(openssl rand -base64 24)"
           docker build --network host --file deploy/dev/Dockerfile.dev --target web \
+            "${base_args[@]}" \
             --build-arg DEV_WEB_ORIGIN \
             --label "org.opencontainers.image.revision=$DEV_COMMIT" \
             --secret id=nextauth_secret,env=NEXTAUTH_BUILD_SECRET \
             --secret id=encryption_key,env=ENCRYPTION_BUILD_KEY \
             --tag "$DEV_IMAGE_PREFIX-web:$DEV_COMMIT" .
           docker build --network host --file deploy/dev/Dockerfile.dev --target api \
+            "${base_args[@]}" \
             --label "org.opencontainers.image.revision=$DEV_COMMIT" \
             --tag "$DEV_IMAGE_PREFIX-api:$DEV_COMMIT" .
           docker build \
