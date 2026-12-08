@@ -1,4 +1,5 @@
 import asyncio
+import audioop
 import logging
 import os
 import signal
@@ -6,6 +7,7 @@ import threading
 import time
 import uuid
 from bisect import bisect_right
+from pathlib import Path
 from queue import Full, Queue
 
 import httpx
@@ -14,6 +16,7 @@ from daily import CallClient, Daily
 from soniox_stream import SonioxStream
 
 log = logging.getLogger("transcription")
+heartbeat_path = Path("/tmp/caldiy-transcription-heartbeat")
 
 
 class WorkerApi:
@@ -30,6 +33,7 @@ class WorkerApi:
             try:
                 result = await self.http.post(self.endpoint, json=payload)
                 result.raise_for_status()
+                heartbeat_path.touch()
                 return result.json()
             except httpx.HTTPStatusError as error:
                 if error.response.status_code < 500 or attempt == 2:
@@ -66,12 +70,15 @@ class ParticipantTrack:
     def receive_audio(self, _participant_id, audio, _source):
         if self.closed.is_set() or not audio.audio_frames:
             return
-        if (audio.num_channels, audio.sample_rate, audio.bits_per_sample) != (1, 16000, 16):
+        if audio.sample_rate != 16000 or audio.bits_per_sample != 16 or audio.num_channels not in (1, 2):
             self.mark_gap()
             return
+        frames = audio.audio_frames
+        if audio.num_channels == 2:
+            frames = audioop.tomono(frames, 2, 0.5, 0.5)
         try:
             captured_ms = max(0, self.now() - audio.num_audio_frames // 16)
-            self.frames.put_nowait((audio.audio_frames, captured_ms))
+            self.frames.put_nowait((frames, captured_ms))
         except Full:
             self.mark_gap()
 

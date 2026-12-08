@@ -81,9 +81,8 @@ export async function startCapture(
     throw ErrorWithCode.Factory.BadRequest("The Daily meeting is unavailable for transcription");
   }
   await prisma.$transaction(async (tx) => {
-    const existing = await tx.meetingTranscription.upsert({
-      where: { dailyMeetingId: id },
-      create: {
+    await tx.meetingTranscription.createMany({
+      data: {
         bookingUid,
         dailyMeetingId: id,
         roomName,
@@ -92,7 +91,10 @@ export async function startCapture(
         startedAt,
         expiresAt: new Date(Date.now() + retentionMs),
       },
-      update: {},
+      skipDuplicates: true,
+    });
+    const existing = await tx.meetingTranscription.findUniqueOrThrow({
+      where: { dailyMeetingId: id },
       select: { bookingUid: true },
     });
     if (existing.bookingUid !== bookingUid) throw ErrorWithCode.Factory.Forbidden();

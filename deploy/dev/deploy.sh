@@ -39,14 +39,14 @@ fi
 
 state=/var/lib/caldiy-dev
 release=$2
+repository=${prefix#ghcr.io/}
+repository=${repository%/caldiy-dev}
 deployed=()
 if [[ -r $state/releases ]]; then
   mapfile -t deployed < "$state/releases"
 fi
 
 if [[ $release == --latest ]]; then
-  repository=${prefix#ghcr.io/}
-  repository=${repository%/caldiy-dev}
   git_env=(env -i PATH="$PATH" HOME=/root GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
   if [[ -r $config/github-deploy-key ]]; then
     ref=$("${git_env[@]}" \
@@ -89,18 +89,23 @@ if [[ -s $config/transcription-worker.env ]]; then
 fi
 if [[ ${3:-} == --local-images ]]; then
   compose pull database redis
-elif ! compose pull database redis "${components[@]}"; then
+elif ! compose pull database redis web api; then
   if [[ $2 != --latest || $(read_setting DEV_BUILD_ON_VM compose.env) != 1 ]]; then
     exit 1
   fi
-  images=()
-  for component in "${components[@]}"; do
-    images+=("$prefix-$component:$release")
-  done
-  if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect "${images[@]}" >/dev/null 2>&1; then
+  if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect \
+       "$prefix-web:$release" "$prefix-api:$release" >/dev/null 2>&1; then
     /opt/caldiy-dev/build-source.sh "$repository" "$release" "$origin" "$prefix"
   fi
   compose pull database redis
+fi
+if [[ -s $config/transcription-worker.env ]] &&
+   ! env -i PATH="$PATH" HOME=/root docker --context default image inspect "$prefix-transcription-worker:$release" >/dev/null 2>&1 &&
+   ! compose pull transcription-worker; then
+  env -i PATH="$PATH" HOME=/root docker --context default build \
+    --label "org.opencontainers.image.revision=$release" \
+    --tag "$prefix-transcription-worker:$release" \
+    "https://github.com/$repository.git#$release:services/transcription-worker"
 fi
 for component in "${components[@]}"; do
   revision=$(env -i PATH="$PATH" HOME=/root docker --context default image inspect \

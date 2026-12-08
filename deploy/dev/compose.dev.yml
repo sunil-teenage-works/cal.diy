@@ -94,6 +94,12 @@ services:
     stop_grace_period: 65s
     restart: unless-stopped
     logging: *logging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,time; assert time.time() - os.stat('/tmp/caldiy-transcription-heartbeat').st_mtime < 45"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 10s
 
   api:
     image: "${DEV_IMAGE_PREFIX}-api:${DEV_COMMIT}"
