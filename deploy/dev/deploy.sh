@@ -47,9 +47,14 @@ fi
 if [[ $release == --latest ]]; then
   repository=${prefix#ghcr.io/}
   repository=${repository%/caldiy-dev}
-  ref=$(env -i PATH="$PATH" HOME=/root GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-    GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o UserKnownHostsFile=/etc/caldiy-dev/github-known-hosts -i /etc/caldiy-dev/github-deploy-key' \
-    timeout 45s git -C /opt/caldiy-dev ls-remote --exit-code "git@github.com:$repository.git" refs/heads/dev)
+  git_env=(env -i PATH="$PATH" HOME=/root GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0)
+  if [[ -r $config/github-deploy-key ]]; then
+    ref=$("${git_env[@]}" \
+      GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o UserKnownHostsFile=/etc/caldiy-dev/github-known-hosts -i /etc/caldiy-dev/github-deploy-key' \
+      timeout 45s git -C /opt/caldiy-dev ls-remote --exit-code "git@github.com:$repository.git" refs/heads/dev)
+  else
+    ref=$("${git_env[@]}" timeout 45s git -C /opt/caldiy-dev ls-remote --exit-code "https://github.com/$repository.git" refs/heads/dev)
+  fi
   release=${ref%%$'\t'*}
   if [[ ! $release =~ ^[0-9a-f]{40}$ || $ref != "$release"$'\t'refs/heads/dev ]]; then
     echo 'Could not resolve the exact development ref.' >&2
@@ -80,8 +85,15 @@ compose() {
 compose config --quiet
 if [[ ${3:-} == --local-images ]]; then
   compose pull database redis
-else
-  compose pull database redis web api
+elif ! compose pull database redis web api; then
+  if [[ $2 != --latest || $(read_setting DEV_BUILD_ON_VM compose.env) != 1 ]]; then
+    exit 1
+  fi
+  if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect \
+       "$prefix-web:$release" "$prefix-api:$release" >/dev/null 2>&1; then
+    /opt/caldiy-dev/build-source.sh "$repository" "$release" "$origin" "$prefix"
+  fi
+  compose pull database redis
 fi
 for component in web api; do
   revision=$(env -i PATH="$PATH" HOME=/root docker --context default image inspect \

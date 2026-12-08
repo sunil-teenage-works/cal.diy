@@ -1,6 +1,6 @@
 # Deploy the isolated Cal.diy development environment
 
-This runbook provisions Next.js, NestJS API v2, PostgreSQL 18, and Redis on a dedicated Compute Engine VM. Caddy terminates HTTPS at `dev.cal.teenage.works`. The Docker backends bind to `127.0.0.1:13000` and `127.0.0.1:18080`. PostgreSQL and Redis use the project's internal network, separate named volumes, and no published ports.
+This runbook provisions Next.js, NestJS API v2, PostgreSQL 18, and Redis on a dedicated Compute Engine VM. The preferred HTTPS origin is `dev.cal.teenage.works`. Use `dev.34-27-34-37.sslip.io` while the Cloudflare record is pending. The Docker backends bind to `127.0.0.1:13000` and `127.0.0.1:18080`. PostgreSQL and Redis use the project's internal network, separate named volumes, and no published ports.
 
 GitHub Actions builds on a push to `dev`, smoke-tests both images, and publishes them to GHCR with the commit SHA as the tag and revision label. On the development VM, an optional systemd timer checks GitHub's exact `dev` ref and pulls its images as soon as both are published. The deploy script checks Compute Engine project, instance name, and an opt-in metadata value before using the local Docker context. It limits operations to the fixed Compose project, checks both image revision labels, runs migrations, and records the release after app health and connection checks pass.
 
@@ -8,7 +8,7 @@ GitHub Actions builds on a push to `dev`, smoke-tests both images, and publishes
 
 The live remote query returned `main` at `ae027bb70e694e2d2c44569f398d6cbcee0389b1` and no `dev` ref at inspection time. Local `dev` was at that commit with unrelated local edits. Recheck before pushing. If a remote `dev` now exists, fetch and inspect divergence before integrating. A non-fast-forward push should stop for review.
 
-In the GitHub repository, set the Actions repository variable `DEV_WEB_ORIGIN` to `https://dev.cal.teenage.works` without a trailing slash. Confirm GitHub Packages allows this repository's workflow to publish the development packages. Check inherited workflows and any external production deploy hooks for their branch filters before the first push.
+The GitHub workflow defaults to `https://dev.34-27-34-37.sslip.io`. When the preferred DNS record is live, set the Actions repository variable `DEV_WEB_ORIGIN` to `https://dev.cal.teenage.works` without a trailing slash. Use the same origin in the VM environment and proxy. Confirm GitHub Packages allows this repository's workflow to publish the development packages. Check inherited workflows and any external production deploy hooks for their branch filters before the first push.
 
 ```bash
 git status --short --branch
@@ -79,13 +79,14 @@ On the development VM:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y docker.io docker-compose-v2 caddy curl openssl git openssh-client
+sudo apt-get install -y docker.io docker-compose-v2 docker-buildx caddy curl openssl git openssh-client
 sudo systemctl enable --now docker
 sudo docker compose version
 sudo install -d -m 0755 /opt/caldiy-dev
 sudo install -d -m 0700 /etc/caldiy-dev
 sudo install -m 0644 ~/caldiy-dev-bundle/compose.dev.yml /opt/caldiy-dev/compose.dev.yml
 sudo install -m 0755 ~/caldiy-dev-bundle/deploy.sh /opt/caldiy-dev/deploy.sh
+sudo install -m 0755 ~/caldiy-dev-bundle/build-source.sh /opt/caldiy-dev/build-source.sh
 for name in compose database web api; do
   sudo test -e "/etc/caldiy-dev/$name.env" ||
     sudo install -m 0600 "$HOME/caldiy-dev-bundle/$name.env.example" "/etc/caldiy-dev/$name.env"
@@ -145,7 +146,9 @@ The stock Vercel/GitHub cron configuration does not install jobs on this VM. For
 
 ## 5. Enable deployment on published `dev` revisions
 
-After the first manual deployment passes and you authorize automatic updates, create a dedicated SSH key on the development VM. Register **only its public key** as a read-only deploy key under **GitHub repository → Settings → Deploy keys**. Copy the official `github.com ssh-ed25519` public host entry into `/etc/caldiy-dev/github-known-hosts` with `sudoedit`. The updater uses that pinned host key, the dedicated private key, and the existing root GHCR pull credential when the packages are private. GitHub receives no VM credential. [GitHub deploy keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) · [GitHub published SSH host keys](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+The updater can read an anonymously accessible GitHub repository over HTTPS. With `DEV_BUILD_ON_VM=1` in `compose.env`, it builds a commit on the dev VM if its GHCR images cannot be pulled. This supports a public repository with private GHCR packages. The first manual rollout can also select already built images by invoking the deploy script with an explicit SHA and `--local-images`.
+
+For a private repository, create a dedicated SSH key on the development VM and register **only its public key** as a read-only repository deploy key. Copy the official `github.com ssh-ed25519` public host entry into `/etc/caldiy-dev/github-known-hosts`. Configure a root-only GHCR pull credential when the packages are private. Use the regular GHCR path for private repositories. [GitHub deploy keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys) · [GitHub published SSH host keys](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
 
 ```bash
 sudo test -e /etc/caldiy-dev/github-deploy-key ||
@@ -159,7 +162,7 @@ sudo systemctl enable --now caldiy-dev-update.timer
 sudo journalctl -u caldiy-dev-update.service -n 50 --no-pager
 ```
 
-The timer checks every three minutes after the previous run ends. An unchanged last successful SHA is skipped. When either image is still unpublished, the pull fails before migration and the next interval retries. GitHub Actions can publish a new app revision without an operator workstation. Changes to the Compose file, Caddyfile, scripts, or systemd units still require a reviewed installation of the relevant host files. Before enabling the timer, choose how to back up the dev database for schema changes, and pause automatic deployment for migrations that require coordinated recovery.
+The timer checks every three minutes after the previous run ends. An unchanged last successful SHA is skipped. If images are still unpublished, the updater builds on the VM when that option is enabled, or retries at the next interval. Changes to the Compose file, Caddyfile, scripts, or systemd units still require reviewed installation of the relevant host files. Before enabling the timer, choose how to back up the dev database for schema changes, and pause automatic deployment for migrations that require coordinated recovery.
 
 ## 6. Update, verify, and recover
 
