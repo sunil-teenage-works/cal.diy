@@ -69,7 +69,7 @@ Download the reviewed commit's deployment files on the workstation and upload on
 ```bash
 SHA=REPLACE_WITH_SUCCESSFUL_DEV_COMMIT_SHA
 bundle=$(mktemp -d)
-git archive "$SHA" deploy/dev | tar -x -C "$bundle"
+git -c core.autocrlf=false archive "$SHA" deploy/dev | tar -x -C "$bundle"
 SSH_KEY="$HOME/.ssh/google_compute_engine"
 scp -i "$SSH_KEY" -r "$bundle/deploy/dev" sunil@34.27.34.37:~/caldiy-dev-bundle
 ssh -i "$SSH_KEY" sunil@34.27.34.37
