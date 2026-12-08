@@ -79,6 +79,22 @@ services:
       retries: 12
       start_period: 60s
 
+  transcription-worker:
+    image: "${DEV_IMAGE_PREFIX}-transcription-worker:${DEV_COMMIT}"
+    profiles: [transcription]
+    env_file:
+      - path: "${DEV_CONFIG_DIR:-/etc/caldiy-dev}/transcription-worker.env"
+        required: false
+    environment:
+      TRANSCRIPTION_WORKER_URL: http://web:3000/api/video/transcription/worker
+    networks: [app]
+    depends_on:
+      web:
+        condition: service_healthy
+    stop_grace_period: 65s
+    restart: unless-stopped
+    logging: *logging
+
   api:
     image: "${DEV_IMAGE_PREFIX}-api:${DEV_COMMIT}"
     env_file: "${DEV_CONFIG_DIR:-/etc/caldiy-dev}/api.env"

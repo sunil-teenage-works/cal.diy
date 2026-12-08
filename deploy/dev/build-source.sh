@@ -66,3 +66,6 @@ export ENCRYPTION_BUILD_KEY="$(openssl rand -base64 24)"
   --tag "$prefix-web:$sha" .
 "${docker_cmd[@]}" build --network host --progress plain --file deploy/dev/Dockerfile.dev --target api \
   --label "org.opencontainers.image.revision=$sha" --tag "$prefix-api:$sha" .
+"${docker_cmd[@]}" build --progress plain \
+  --label "org.opencontainers.image.revision=$sha" \
+  --tag "$prefix-transcription-worker:$sha" services/transcription-worker

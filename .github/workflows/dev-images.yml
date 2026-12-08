@@ -50,6 +50,9 @@ jobs:
           docker build --network host --file deploy/dev/Dockerfile.dev --target api \
             --label "org.opencontainers.image.revision=$DEV_COMMIT" \
             --tag "$DEV_IMAGE_PREFIX-api:$DEV_COMMIT" .
+          docker build \
+            --label "org.opencontainers.image.revision=$DEV_COMMIT" \
+            --tag "$DEV_IMAGE_PREFIX-transcription-worker:$DEV_COMMIT" services/transcription-worker
           printf 'DEV_IMAGE_PREFIX=%s\n' "$DEV_IMAGE_PREFIX" >> "$GITHUB_ENV"
       - name: Smoke test fresh PostgreSQL, Redis, web and API
         shell: bash
@@ -81,3 +84,4 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$DEV_IMAGE_PREFIX-web:$DEV_COMMIT"
           docker push "$DEV_IMAGE_PREFIX-api:$DEV_COMMIT"
+          docker push "$DEV_IMAGE_PREFIX-transcription-worker:$DEV_COMMIT"

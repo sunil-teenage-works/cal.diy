@@ -83,19 +83,26 @@ compose() {
 }
 
 compose config --quiet
+components=(web api)
+if [[ -s $config/transcription-worker.env ]]; then
+  components+=(transcription-worker)
+fi
 if [[ ${3:-} == --local-images ]]; then
   compose pull database redis
-elif ! compose pull database redis web api; then
+elif ! compose pull database redis "${components[@]}"; then
   if [[ $2 != --latest || $(read_setting DEV_BUILD_ON_VM compose.env) != 1 ]]; then
     exit 1
   fi
-  if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect \
-       "$prefix-web:$release" "$prefix-api:$release" >/dev/null 2>&1; then
+  images=()
+  for component in "${components[@]}"; do
+    images+=("$prefix-$component:$release")
+  done
+  if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect "${images[@]}" >/dev/null 2>&1; then
     /opt/caldiy-dev/build-source.sh "$repository" "$release" "$origin" "$prefix"
   fi
   compose pull database redis
 fi
-for component in web api; do
+for component in "${components[@]}"; do
   revision=$(env -i PATH="$PATH" HOME=/root docker --context default image inspect \
     --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$prefix-$component:$release")
   if [[ $revision != "$release" ]]; then
@@ -111,7 +118,7 @@ if ! env -i PATH="$PATH" HOME=/root docker --context default image inspect \
 fi
 compose up -d --wait --wait-timeout 150 --pull never database redis
 compose run --rm --no-deps --pull never migrate
-compose up -d --wait --wait-timeout 240 --pull never web api
+compose up -d --wait --wait-timeout 240 --pull never "${components[@]}"
 compose exec -T web node deploy/dev/check-connections.cjs web
 compose exec -T api node deploy/dev/check-connections.cjs api
 compose ps
