@@ -2849,3 +2849,72 @@ model AttributeSyncFieldMapping {
   @@unique([integrationAttributeSyncId, attributeId])
   @@index([integrationAttributeSyncId])
 }
+
+enum MeetingTranscriptionStatus {
+  PENDING
+  RUNNING
+  FINALIZING
+  READY
+  PARTIAL
+  FAILED
+}
+
+model MeetingTranscription {
+  id              String                     @id @default(uuid())
+  bookingUid      String
+  dailyMeetingId  String                     @unique
+  roomName        String
+  roomUrl         String
+  title           String
+  startedAt       DateTime
+  expiresAt       DateTime
+  status          MeetingTranscriptionStatus @default(PENDING)
+  captureVersion  Int                        @default(1)
+  stopRequested   Boolean                    @default(false)
+  partial         Boolean                    @default(false)
+  workerSessionId String?
+  leaseId         String?
+  leaseExpiresAt  DateTime?
+  objectName      String?
+  participants    TranscriptionParticipant[]
+
+  @@index([bookingUid, startedAt])
+  @@index([status, leaseExpiresAt])
+  @@index([expiresAt])
+}
+
+model TranscriptionParticipant {
+  id              String                @id @default(uuid())
+  transcriptionId String
+  identity        String
+  displayName     String
+  transcription   MeetingTranscription  @relation(fields: [transcriptionId], references: [id], onDelete: Cascade)
+  streams         TranscriptionStream[]
+
+  @@unique([transcriptionId, identity])
+}
+
+model TranscriptionStream {
+  id                 String                   @id @default(uuid())
+  participantId      String
+  dailyParticipantId String
+  offsetMs           Int
+  participant        TranscriptionParticipant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  segments           TranscriptionSegment[]
+
+  @@index([participantId])
+}
+
+model TranscriptionSegment {
+  id       Int                 @id @default(autoincrement())
+  streamId String
+  sequence Int
+  startMs  Int
+  endMs    Int
+  text     String
+  language String?
+  gap      Boolean             @default(false)
+  stream   TranscriptionStream @relation(fields: [streamId], references: [id], onDelete: Cascade)
+
+  @@unique([streamId, sequence])
+}
