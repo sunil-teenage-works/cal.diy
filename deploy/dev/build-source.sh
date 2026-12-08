@@ -64,5 +64,5 @@ export ENCRYPTION_BUILD_KEY="$(openssl rand -base64 24)"
   --build-arg "DEV_WEB_ORIGIN=$origin" --label "org.opencontainers.image.revision=$sha" \
   --secret id=nextauth_secret,env=NEXTAUTH_BUILD_SECRET --secret id=encryption_key,env=ENCRYPTION_BUILD_KEY \
   --tag "$prefix-web:$sha" .
-"${docker_cmd[@]}" build --progress plain --file deploy/dev/Dockerfile.dev --target api \
+"${docker_cmd[@]}" build --network host --progress plain --file deploy/dev/Dockerfile.dev --target api \
   --label "org.opencontainers.image.revision=$sha" --tag "$prefix-api:$sha" .

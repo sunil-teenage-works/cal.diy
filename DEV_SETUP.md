@@ -1,6 +1,6 @@
 # Deploy the isolated Cal.diy development environment
 
-This runbook provisions Next.js, NestJS API v2, PostgreSQL 18, and Redis on a dedicated Compute Engine VM. The preferred HTTPS origin is `dev.cal.teenage.works`. Use `dev.34-27-34-37.sslip.io` while the Cloudflare record is pending. The Docker backends bind to `127.0.0.1:13000` and `127.0.0.1:18080`. PostgreSQL and Redis use the project's internal network, separate named volumes, and no published ports.
+This runbook provisions Next.js, NestJS API v2, PostgreSQL 18, and Redis on a dedicated Compute Engine VM. The HTTPS origin is `dev.cal.teenage.works`. The previous `sslip.io` hostname redirects there. The Docker backends bind to `127.0.0.1:13000` and `127.0.0.1:18080`. PostgreSQL and Redis use the project's internal network, separate named volumes, and no published ports.
 
 GitHub Actions builds on a push to `dev`, smoke-tests both images, and publishes them to GHCR with the commit SHA as the tag and revision label. On the development VM, an optional systemd timer checks GitHub's exact `dev` ref and pulls its images as soon as both are published. The deploy script checks Compute Engine project, instance name, and an opt-in metadata value before using the local Docker context. It limits operations to the fixed Compose project, checks both image revision labels, runs migrations, and records the release after app health and connection checks pass.
 
@@ -8,7 +8,7 @@ GitHub Actions builds on a push to `dev`, smoke-tests both images, and publishes
 
 The live remote query returned `main` at `ae027bb70e694e2d2c44569f398d6cbcee0389b1` and no `dev` ref at inspection time. Local `dev` was at that commit with unrelated local edits. Recheck before pushing. If a remote `dev` now exists, fetch and inspect divergence before integrating. A non-fast-forward push should stop for review.
 
-The GitHub workflow defaults to `https://dev.34-27-34-37.sslip.io`. When the preferred DNS record is live, set the Actions repository variable `DEV_WEB_ORIGIN` to `https://dev.cal.teenage.works` without a trailing slash. Use the same origin in the VM environment and proxy. Confirm GitHub Packages allows this repository's workflow to publish the development packages. Check inherited workflows and any external production deploy hooks for their branch filters before the first push.
+The GitHub workflow defaults to `https://dev.cal.teenage.works`. If you set the Actions repository variable `DEV_WEB_ORIGIN`, use the same origin without a trailing slash in the VM environment and proxy. Confirm GitHub Packages allows this repository's workflow to publish the development packages. Check inherited workflows and any external production deploy hooks for their branch filters before the first push.
 
 ```bash
 git status --short --branch

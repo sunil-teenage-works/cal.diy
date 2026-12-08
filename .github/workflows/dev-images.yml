@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      DEV_WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN || 'https://dev.34-27-34-37.sslip.io' }}
+      DEV_WEB_ORIGIN: ${{ vars.DEV_WEB_ORIGIN || 'https://dev.cal.teenage.works' }}
       DEV_COMMIT: ${{ github.sha }}
     services:
       build-db:
@@ -47,7 +47,7 @@ jobs:
             --secret id=nextauth_secret,env=NEXTAUTH_BUILD_SECRET \
             --secret id=encryption_key,env=ENCRYPTION_BUILD_KEY \
             --tag "$DEV_IMAGE_PREFIX-web:$DEV_COMMIT" .
-          docker build --file deploy/dev/Dockerfile.dev --target api \
+          docker build --network host --file deploy/dev/Dockerfile.dev --target api \
             --label "org.opencontainers.image.revision=$DEV_COMMIT" \
             --tag "$DEV_IMAGE_PREFIX-api:$DEV_COMMIT" .
           printf 'DEV_IMAGE_PREFIX=%s\n' "$DEV_IMAGE_PREFIX" >> "$GITHUB_ENV"

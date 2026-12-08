@@ -11,3 +11,11 @@ dev.cal.teenage.works {
 		}
 	}
 }
+
+dev.34-27-34-37.sslip.io {
+	@outside not remote_ip 192.0.2.10/32
+	route {
+		respond @outside 403
+		redir https://dev.cal.teenage.works{uri} 308
+	}
+}
