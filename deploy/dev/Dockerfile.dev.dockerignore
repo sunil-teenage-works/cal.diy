@@ -1,0 +1,13 @@
+**/.git
+**/.env*
+**/*.env
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/.local-docker
+**/*.dump
+**/*.pem
+**/*.key
+**/*.log
+.yarn/cache

@@ -1,0 +1,13 @@
+dev.cal.teenage.works {
+	@outside not remote_ip 192.0.2.10/32
+	@api path /api/v2 /api/v2/* /v2 /v2/*
+	route {
+		respond @outside 403
+		handle @api {
+			reverse_proxy 127.0.0.1:18080
+		}
+		handle {
+			reverse_proxy 127.0.0.1:13000
+		}
+	}
+}

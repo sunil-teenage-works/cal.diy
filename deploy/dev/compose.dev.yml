@@ -1,0 +1,122 @@
+name: caldiy-dev
+
+x-database-url: &database-url "postgresql://caldiy_dev_user:${POSTGRES_PASSWORD:?set the development database password}@database:5432/caldiy_dev"
+x-web-image: &web-image "${DEV_IMAGE_PREFIX:?set the development registry prefix}-web:${DEV_COMMIT:?set a full commit SHA}"
+x-logging: &logging
+  driver: local
+
+services:
+  database:
+    image: postgres:18.7-bookworm
+    environment:
+      POSTGRES_DB: caldiy_dev
+      POSTGRES_USER: caldiy_dev_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set the development database password}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    networks: [data]
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\" -Atqc 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  redis:
+    image: redis:7.4.12-bookworm
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    networks: [data]
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: *web-image
+    profiles: [maintenance]
+    networks: [data]
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: *database-url
+      DATABASE_DIRECT_URL: *database-url
+    command: ["yarn", "workspace", "@calcom/prisma", "db-deploy"]
+    logging: *logging
+
+  web:
+    image: *web-image
+    env_file: "${DEV_CONFIG_DIR:-/etc/caldiy-dev}/web.env"
+    environment:
+      DATABASE_URL: *database-url
+      DATABASE_DIRECT_URL: *database-url
+      INSIGHTS_DATABASE_URL: ""
+      SAML_DATABASE_URL: ""
+      NEXT_PUBLIC_WEBAPP_URL: ${DEV_WEB_ORIGIN:?set the development HTTPS origin}
+      NEXT_PUBLIC_WEBSITE_URL: ${DEV_WEB_ORIGIN}
+      NEXTAUTH_URL: "${DEV_WEB_ORIGIN}/api/auth"
+      NEXTAUTH_URL_INTERNAL: http://127.0.0.1:3000/api/auth
+      NEXTAUTH_COOKIE_DOMAIN: ""
+      CALCOM_TELEMETRY_DISABLED: "1"
+      ENABLE_ASYNC_TASKER: "false"
+    ports: ["127.0.0.1:13000:3000"]
+    networks: [data, app]
+    depends_on:
+      database:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/auth/login',{redirect:'manual'}).then(r=>process.exit(r.status<400?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  api:
+    image: "${DEV_IMAGE_PREFIX}-api:${DEV_COMMIT}"
+    env_file: "${DEV_CONFIG_DIR:-/etc/caldiy-dev}/api.env"
+    environment:
+      DATABASE_URL: *database-url
+      DATABASE_DIRECT_URL: *database-url
+      DATABASE_READ_URL: *database-url
+      DATABASE_WRITE_URL: *database-url
+      SAML_DATABASE_URL: ""
+      INSIGHTS_DATABASE_URL: ""
+      REDIS_URL: redis://redis:6379
+      API_PORT: "8080"
+      API_URL: ${DEV_WEB_ORIGIN}
+      WEB_APP_URL: ${DEV_WEB_ORIGIN}
+      REWRITE_API_V2_PREFIX: "1"
+      IS_TEAM_BILLING_ENABLED: "false"
+      ENABLE_ASYNC_TASKER: "false"
+    ports: ["127.0.0.1:18080:8080"]
+    networks: [data, app]
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+networks:
+  data:
+    internal: true
+  app:
+
+volumes:
+  postgres-data:
+  redis-data:

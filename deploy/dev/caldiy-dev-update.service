@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy the published Cal.diy development revision
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+ConditionPathExists=/etc/caldiy-dev/github-deploy-key
+
+[Service]
+Type=oneshot
+ExecStart=/opt/caldiy-dev/deploy.sh pandora-gpu --latest
+TimeoutStartSec=30min

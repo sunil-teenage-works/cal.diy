@@ -1,0 +1,9 @@
+[Unit]
+Description=Check GitHub for a published Cal.diy development revision
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=3min
+
+[Install]
+WantedBy=timers.target
