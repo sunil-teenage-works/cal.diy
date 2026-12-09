@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 type JitsiApi = {
   addListener(event: "videoConferenceJoined" | "videoConferenceLeft", callback: () => void): void;
+  getParticipantsInfo(): { participantId: string; displayName?: string }[];
   executeCommand(command: "startRecording", options: { transcription: boolean }): void;
   executeCommand(command: "stopRecording", mode: "file", transcription: boolean): void;
   dispose(): void;
@@ -116,7 +117,20 @@ export function JitsiMeeting({
       const response = await fetch(`/api/video/transcription/jitsi-${running ? "stop" : "start"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ room }),
+        body: JSON.stringify({
+          room,
+          participants: meeting
+            .getParticipantsInfo()
+            .filter(
+              ({ participantId, displayName }) =>
+                /^[a-z0-9-]{1,64}$/i.test(participantId) && displayName?.trim()
+            )
+            .slice(0, 10)
+            .map(({ participantId, displayName }) => ({
+              id: participantId,
+              name: displayName?.trim().slice(0, 200),
+            })),
+        }),
       });
       if (!response.ok) throw new Error("Transcription request failed");
       if (running) meeting.executeCommand("stopRecording", "file", true);
@@ -141,7 +155,10 @@ export function JitsiMeeting({
         onError={() => setCallError(true)}
       />
       {callError && <p role="alert">{t("failed_to_start_web_call_try_again")}</p>}
-      <div ref={frame} className="min-h-0 flex-1" />
+      <div
+        ref={frame}
+        className="relative min-h-0 flex-1 overflow-hidden [&_iframe]:absolute [&_iframe]:inset-0 [&_iframe]:size-full [&_iframe]:border-0"
+      />
       {(canTranscribe || running || finalizing || captureError) && (
         <section className="flex flex-wrap items-center gap-3 p-3" aria-label={t("soniox_transcription")}>
           {canTranscribe && joined && (

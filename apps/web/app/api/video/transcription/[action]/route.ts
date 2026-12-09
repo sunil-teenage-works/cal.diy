@@ -15,6 +15,7 @@ import {
   dailyToken,
   isPresent,
   processWorkerEvent,
+  saveJitsiParticipants,
   startCapture,
   startJitsiCapture,
   stopCapture,
@@ -83,12 +84,26 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return json({ error: "Forbidden" }, 403);
     }
     if (action === "jitsi-start" || action === "jitsi-stop") {
-      const { room } = z.object({ room: jitsiRoomId }).parse(await req.json());
+      const { room, participants } = z
+        .object({
+          room: jitsiRoomId,
+          participants: z
+            .array(
+              z.object({
+                id: z.string().regex(/^[a-z0-9-]{1,64}$/i),
+                name: z.string().trim().min(1).max(200),
+              })
+            )
+            .max(10)
+            .default([]),
+        })
+        .parse(await req.json());
       const origin = jitsiOrigin();
       const booking = await findJitsiBooking(room);
       if (!origin || !booking || booking.status !== "ACCEPTED") return json({ error: "Not found" }, 404);
       if (!(await organizerBooking(booking.uid))) return json({ error: "Forbidden" }, 403);
       if (action === "jitsi-stop") {
+        await saveJitsiParticipants(booking.uid, room, participants);
         await stopCapture(booking.uid, room);
       } else {
         const { opensAt, closesAt } = jitsiJoinWindow(booking);
@@ -99,6 +114,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
         )
           return json({ error: "Forbidden" }, 403);
         await startJitsiCapture(booking.uid, room, origin, booking.title);
+        await saveJitsiParticipants(booking.uid, room, participants);
       }
       return json({ ok: true });
     }

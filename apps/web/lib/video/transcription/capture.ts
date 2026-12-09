@@ -127,6 +127,34 @@ export function stopCapture(bookingUid: string, id: string) {
   });
 }
 
+export async function saveJitsiParticipants(
+  bookingUid: string,
+  room: string,
+  participants: { id: string; name: string }[]
+) {
+  if (!participants.length) return;
+  await prisma.$transaction(async (tx) => {
+    const capture = await tx.meetingTranscription.findFirst({
+      where: {
+        bookingUid,
+        dailyMeetingId: room,
+        roomName: `jitsi:${room}`,
+        status: { in: [...activeStatuses] },
+      },
+      select: { id: true },
+    });
+    if (!capture) return;
+    for (const { id: identity, name: displayName } of participants) {
+      await tx.transcriptionParticipant.upsert({
+        where: { transcriptionId_identity: { transcriptionId: capture.id, identity } },
+        create: { transcriptionId: capture.id, identity, displayName },
+        update: { displayName },
+        select: { id: true },
+      });
+    }
+  });
+}
+
 export async function latestTranscriptDownload(bookingUid: string) {
   const capture = await prisma.meetingTranscription.findFirst({
     where: { bookingUid, expiresAt: { gt: new Date() }, objectName: { not: null } },
@@ -336,6 +364,7 @@ export async function processWorkerEvent(event: z.infer<typeof workerEvent>) {
           select: {
             bookingUid: true,
             dailyMeetingId: true,
+            roomName: true,
             title: true,
             captureVersion: true,
             startedAt: true,
@@ -388,7 +417,9 @@ export async function processWorkerEvent(event: z.infer<typeof workerEvent>) {
     `Meeting: ${result.title}`,
     `Date: ${result.startedAt.toISOString()}`,
     `Capture status: ${result.partial ? "Partial (capture interrupted)" : "Complete"}`,
-    "Timestamp basis: elapsed meeting time",
+    result.roomName.startsWith("jitsi:")
+      ? "Timestamp basis: elapsed capture time"
+      : "Timestamp basis: elapsed meeting time",
   ];
   await writeTranscript(objectName, [header.join("\n"), ...sections].join("\n\n"));
   await prisma.meetingTranscription.updateMany({

@@ -1,6 +1,5 @@
 import asyncio
 import base64
-import binascii
 import ctypes
 import hmac
 import json
@@ -13,7 +12,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 from websockets.asyncio.server import serve
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, ConnectionClosedOK
 
 log = logging.getLogger("transcription.jitsi")
 room_pattern = re.compile(r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")
@@ -98,7 +97,6 @@ class JitsiCapture:
             return
 
         tracks = {}
-        names = {}
         partial = False
         heartbeat_at = 0
         recording_stopped = False
@@ -144,8 +142,6 @@ class JitsiCapture:
                 kind = packet.get("event")
                 if kind == "ping":
                     await socket.send(json.dumps({"event": "pong", "id": packet.get("id")}))
-                if kind == "sources":
-                    self.update_names(packet.get("sources"), names)
                 if kind != "media":
                     continue
                 media = packet.get("media", {})
@@ -159,7 +155,7 @@ class JitsiCapture:
                         continue
                     source = endpoint_pattern.fullmatch(tag)
                     identity = source.group(1) if source else tag
-                    display_name = names.get(tag) or names.get(identity) or f"Speaker {len(tracks) + 1}"
+                    display_name = f"Speaker {len(tracks) + 1}"
                     track = self.participant_track(
                         str(uuid.uuid5(uuid.NAMESPACE_URL, f"jitsi:{room}:{tag}")), identity, display_name, api, caption
                     )
@@ -168,10 +164,12 @@ class JitsiCapture:
                 track, decoder = tracks[tag]
                 try:
                     track.enqueue(decoder.decode(base64.b64decode(payload, validate=True)))
-                except (ValueError, binascii.Error):
+                except ValueError:
                     track.mark_gap()
-        except ConnectionClosed as error:
-            partial = error.code not in (1000, 1001)
+        except ConnectionClosedOK:
+            pass
+        except ConnectionClosed:
+            partial = True
         except Exception as error:
             log.warning("Jitsi capture interrupted (%s)", type(error).__name__)
             partial = True
@@ -190,13 +188,3 @@ class JitsiCapture:
             for track, _ in tracks.values():
                 partial = await track.save_gap() or partial
             await api.send("finish", partial=partial or self.shutdown.is_set() or (not tracks and not recording_stopped))
-
-    @staticmethod
-    def update_names(sources, names):
-        if not isinstance(sources, list):
-            return
-        for source in sources:
-            tag = source.get("tag")
-            name = source.get("name") or source.get("displayName")
-            if isinstance(tag, str) and isinstance(name, str):
-                names[tag] = name[:200]
