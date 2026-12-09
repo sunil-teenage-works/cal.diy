@@ -209,6 +209,33 @@ describe("meeting minutes analysis", () => {
     expect(smtp.mock.calls[0][0]).not.toHaveProperty("attachments");
   });
 
+  it("renders readable punctuation in both email formats and safely normalizes model entities", () => {
+    const time = meetingTime(new Date("2026-12-09T11:31:00Z"), new Date("2026-12-09T11:32:00Z"), "UTC");
+    const email = minutesEmail(
+      { title: "[DEV SMOKE] API handoff", ...time, participants: ["Test Organizer"] },
+      {
+        meeting_summary: "The team agreed&comma; then asked about testing&period;",
+        key_discussion_points: [],
+        decisions: [],
+        action_items: [],
+        pending_questions: [{ question: "Who will review the results&quest;", context: "&lt;review&gt;" }],
+        transcript_quality: { status: "good", issues: [] },
+      }
+    );
+
+    for (const body of [email.html, email.text]) {
+      expect(body).toContain("[DEV SMOKE] API handoff");
+      expect(body).toContain("9 December 2026, 11:31–11:32 (UTC)");
+      expect(body).toContain("The team agreed, then asked about testing.");
+      expect(body).toContain("Who will review the results?");
+      expect(body).not.toMatch(/&(lbrack|rbrack|colon|lpar|rpar|comma|period|quest);/);
+    }
+    expect(email.html).toContain("4. Action Items &amp; Next Steps");
+    expect(email.html).toContain("&lt;review&gt;");
+    expect(email.html).not.toContain("<review>");
+    expect(email.text).toContain("4. Action Items & Next Steps");
+  });
+
   it("classifies auth rejection as retryable and partial or unacknowledged sends as unsafe to retry", async () => {
     const config = readMinutesConfig(env);
     if (!config) throw new Error("Test config is disabled");

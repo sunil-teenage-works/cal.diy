@@ -1,6 +1,6 @@
 import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
-import { encodeHTML } from "entities";
+import { decodeHTMLStrict, escapeText } from "entities";
 import { createTransport } from "nodemailer";
 import { z } from "zod";
 import type { MinutesConfig } from "./config";
@@ -38,12 +38,13 @@ const withoutLinks = (value: string) =>
     /(?:(?:https?:\/\/|gs:\/\/|www\.)[^\s<>"']+|\/api\/video\/transcription\/download[^\s<>"']*)/gi,
     "[link omitted]"
   );
-const html = (value: string) => encodeHTML(withoutLinks(value));
+const html = (value: string) => escapeText(withoutLinks(value));
 
 export function minutesEmail(booking: BookingInfo, minutes: Minutes) {
   const { date, time, participants } = booking;
   const title = safeTitle(booking.title);
   const nameList = participants.join(", ");
+  const summary = decodeHTMLStrict(minutes.meeting_summary);
   const note =
     "These minutes were generated from the available transcript. Some details may be incomplete or inaccurate due to transcription quality.";
   const closing = "Please reply if anything needs correction or clarification.";
@@ -61,12 +62,15 @@ export function minutesEmail(booking: BookingInfo, minutes: Minutes) {
       title: "5. Pending Questions",
       entries: minutes.pending_questions.map(({ question, context }) => [question, context]),
     },
-  ];
+  ].map(({ title, entries }) => ({
+    title,
+    entries: entries.map(([label, detail]) => [decodeHTMLStrict(label), decodeHTMLStrict(detail)]),
+  }));
   const actions = minutes.action_items.map(({ task, owner, organization, deadline, context }) => ({
-    task,
-    owner: organization ? `${owner} (${organization})` : owner,
+    task: decodeHTMLStrict(task),
+    owner: decodeHTMLStrict(organization ? `${owner} (${organization})` : owner),
     deadline: deadline ?? "Not specified",
-    context,
+    context: decodeHTMLStrict(context),
   }));
   const listHtml = ({ title, entries }: (typeof sections)[number]) =>
     `<h2>${title}</h2>${entries.length ? `<ul>${entries.map(([label, detail]) => `<li><strong>${html(label)}</strong> — ${html(detail)}</li>`).join("")}</ul>` : "<p>None recorded.</p>"}`;
@@ -90,7 +94,7 @@ export function minutesEmail(booking: BookingInfo, minutes: Minutes) {
       [
         header,
         ...(limited ? [`Note: ${note}`] : []),
-        `1. Executive Summary\n${minutes.meeting_summary}`,
+        `1. Executive Summary\n${summary}`,
         listText(sections[0]),
         listText(sections[1]),
         `${actionTitle}\n${actions.length ? actions.map(({ task, owner, deadline, context }) => `- ${task} | ${owner} | ${deadline}\n  ${context}`).join("\n") : "None recorded."}`,
@@ -102,9 +106,9 @@ export function minutesEmail(booking: BookingInfo, minutes: Minutes) {
       <h1>Meeting Information</h1><p><strong>${html(title)}</strong><br>${html(date)}, ${html(time)}<br>
       <strong>Participants</strong> ${html(nameList)}</p>
       ${limited ? `<p><strong>Note:</strong> ${note}</p>` : ""}
-      <h2>1. Executive Summary</h2><p>${html(minutes.meeting_summary)}</p>
+      <h2>1. Executive Summary</h2><p>${html(summary)}</p>
       ${listHtml(sections[0])}${listHtml(sections[1])}
-      <h2>${encodeHTML(actionTitle)}</h2>${actionTable}
+      <h2>${escapeText(actionTitle)}</h2>${actionTable}
       ${listHtml(sections[2])}<p>${closing}</p></main>`,
   };
 }
