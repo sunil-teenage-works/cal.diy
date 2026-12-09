@@ -69,6 +69,16 @@ jobs:
             --label "org.opencontainers.image.revision=$DEV_COMMIT" \
             --tag "$DEV_IMAGE_PREFIX-transcription-worker:$DEV_COMMIT" services/transcription-worker
           printf 'DEV_IMAGE_PREFIX=%s\n' "$DEV_IMAGE_PREFIX" >> "$GITHUB_ENV"
+      - name: Test meeting minutes on PostgreSQL
+        shell: bash
+        run: |
+          database_url=postgresql://caldiy_build@127.0.0.1:5432/caldiy_build
+          docker run --rm --network host \
+            -e "DATABASE_URL=$database_url" \
+            -e "DATABASE_DIRECT_URL=$database_url" \
+            -e "MEETING_MINUTES_TEST_DATABASE_URL=$database_url" \
+            "$DEV_IMAGE_PREFIX-web:$DEV_COMMIT" \
+            node node_modules/vitest/vitest.mjs run apps/web/lib/video/meeting-minutes
       - name: Smoke test fresh PostgreSQL, Redis, web and API
         shell: bash
         run: |

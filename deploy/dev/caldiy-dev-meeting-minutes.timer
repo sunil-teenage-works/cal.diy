@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll for completed Cal.diy development meetings every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

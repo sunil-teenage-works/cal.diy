@@ -912,6 +912,7 @@ model Booking {
   expenseLogs            CreditExpenseLog[]
   report                 BookingReport?
   wrongAssignmentReports WrongAssignmentReport[]
+  meetingMinutes         MeetingMinutesJob?
 
   // @@partial_index([reassignById])
 
@@ -921,6 +922,7 @@ model Booking {
   @@index([recurringEventId])
   @@index([uid])
   @@index([status])
+  @@index([status, endTime])
   @@index([startTime, endTime, status])
   @@index([fromReschedule])
   @@index([userId, endTime])
@@ -2848,6 +2850,53 @@ model AttributeSyncFieldMapping {
 
   @@unique([integrationAttributeSyncId, attributeId])
   @@index([integrationAttributeSyncId])
+}
+
+enum MeetingMinutesStatus {
+  PENDING
+  PROCESSING
+  SENDING_EMAIL
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum MeetingMinutesNotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  FAILED
+}
+
+model MeetingMinutesActivation {
+  id          Int      @id
+  activatedAt DateTime
+}
+
+model MeetingMinutesJob {
+  bookingId          Int                               @id
+  booking            Booking                           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  status             MeetingMinutesStatus              @default(PENDING)
+  nextAttemptAt      DateTime                          @default(now())
+  leaseToken         String?
+  leaseExpiresAt     DateTime?
+  generationFailures Int                               @default(0)
+  deliveryAttempts   Int                               @default(0)
+  deliveryErrors     String[]                          @default([])
+  transcriptRefs     String[]                          @default([])
+  draft              Json?
+  emailSubject       String?
+  lastError          String?
+  notificationStatus MeetingMinutesNotificationStatus?
+  notificationError  String?
+  processedAt        DateTime?
+  sentAt             DateTime?
+  createdAt          DateTime                          @default(now())
+  updatedAt          DateTime                          @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+  @@index([notificationStatus, leaseExpiresAt])
 }
 
 enum MeetingTranscriptionStatus {
