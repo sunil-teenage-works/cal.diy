@@ -45,13 +45,12 @@ class WorkerApi:
 
 
 class ParticipantTrack:
-    def __init__(self, participant, client, api):
-        self.client = client
+    def __init__(self, participant_id, identity, name, api, caption=None):
         self.api = api
-        self.daily_id = participant["id"]
-        info = participant["info"]
-        self.identity = str(info.get("userId") or self.daily_id)
-        self.name = str(info.get("userName") or "Participant")[:200]
+        self.participant_id = participant_id
+        self.identity = identity
+        self.name = name[:200]
+        self.caption = caption
         self.stream_id = str(uuid.uuid4())
         self.frames = Queue(maxsize=150)
         self.closed = threading.Event()
@@ -76,8 +75,13 @@ class ParticipantTrack:
         frames = audio.audio_frames
         if audio.num_channels == 2:
             frames = audioop.tomono(frames, 2, 0.5, 0.5)
+        self.enqueue(frames)
+
+    def enqueue(self, frames):
+        if self.closed.is_set():
+            return
         try:
-            captured_ms = max(0, self.now() - audio.num_audio_frames // 16)
+            captured_ms = max(0, self.now() - len(frames) // 32)
             self.frames.put_nowait((frames, captured_ms))
         except Full:
             self.mark_gap()
@@ -104,14 +108,6 @@ class ParticipantTrack:
     def sent(self):
         self.last_sent = time.monotonic()
 
-    def caption(self, text):
-        self.client.send_app_message({
-            "type": "cal-soniox-caption",
-            "streamId": self.stream_id,
-            "name": self.name,
-            "text": text[-500:],
-        })
-
     async def result(self, sequence, tokens):
         finals = []
         provisional = []
@@ -135,12 +131,12 @@ class ParticipantTrack:
                 "text": "".join(token["text"] for token in finals),
                 "language": finals[0].get("language") or "und",
             }])
-        if tokens and (not provisional or time.monotonic() - self.last_caption >= 0.25):
+        if self.caption and tokens and (not provisional or time.monotonic() - self.last_caption >= 0.25):
             self.last_caption = time.monotonic()
-            self.caption(self.current_caption + "".join(provisional))
+            await self.caption(self, self.current_caption + "".join(provisional), finals)
 
     async def register(self):
-        await self.api.send("stream", streamId=self.stream_id, dailyParticipantId=self.daily_id,
+        await self.api.send("stream", streamId=self.stream_id, dailyParticipantId=self.participant_id,
                             identity=self.identity, name=self.name, offsetMs=self.offset)
 
     async def run(self):
@@ -154,7 +150,8 @@ class ParticipantTrack:
             self.mark_gap()
         finally:
             self.closed.set()
-            self.caption("")
+            if self.caption:
+                await self.caption(self, "", [])
 
     async def save_gap(self):
         if self.gap_start is None:
@@ -198,6 +195,15 @@ async def capture(api, shutdown):
     partial = False
     empty_since = None
     heartbeat_at = 0
+
+    async def daily_caption(track, text, _finals):
+        client.send_app_message({
+            "type": "cal-soniox-caption",
+            "streamId": track.stream_id,
+            "name": track.name,
+            "text": text[-500:],
+        })
+
     try:
         local_id = await join(client, job)
         while not shutdown.is_set() and time.time() * 1000 < job["deadline"]:
@@ -219,7 +225,11 @@ async def capture(api, shutdown):
                 track.closed.set()
                 finished.append(track)
             for participant_id in participants.keys() - tracks.keys():
-                participant = ParticipantTrack(participants[participant_id], client, api)
+                info = participants[participant_id]["info"]
+                participant = ParticipantTrack(
+                    participant_id, str(info.get("userId") or participant_id),
+                    str(info.get("userName") or "Participant"), api, daily_caption,
+                )
                 await participant.register()
                 tracks[participant_id] = participant
                 if sum(track.task and not track.task.done() for track in [*tracks.values(), *finished] if track.task) >= 10:
@@ -263,18 +273,29 @@ async def main():
     if not os.environ.get("SONIOX_API_KEY"):
         raise RuntimeError("SONIOX_API_KEY is required")
     async with httpx.AsyncClient(headers=headers, timeout=25) as http:
-        while not shutdown.is_set():
-            try:
-                job = await WorkerApi(http, endpoint, None).send("claim")
-                if job:
-                    await capture(WorkerApi(http, endpoint, job), shutdown)
-                    continue
-            except Exception as error:
-                log.warning("Worker request failed (%s)", type(error).__name__)
-            try:
-                await asyncio.wait_for(shutdown.wait(), 3)
-            except TimeoutError:
-                pass
+        from jitsi_capture import JitsiCapture
+
+        listener = JitsiCapture(http, endpoint, WorkerApi, ParticipantTrack, shutdown)
+        await listener.start()
+        try:
+            await poll_captures(http, endpoint, shutdown)
+        finally:
+            await listener.stop()
+
+
+async def poll_captures(http, endpoint, shutdown):
+    while not shutdown.is_set():
+        try:
+            job = await WorkerApi(http, endpoint, None).send("claim")
+            if job:
+                await capture(WorkerApi(http, endpoint, job), shutdown)
+                continue
+        except Exception as error:
+            log.warning("Worker request failed (%s)", type(error).__name__)
+        try:
+            await asyncio.wait_for(shutdown.wait(), 3)
+        except TimeoutError:
+            pass
 
 
 if __name__ == "__main__":

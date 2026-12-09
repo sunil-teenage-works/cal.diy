@@ -80,6 +80,21 @@ export async function startCapture(
   if (!meeting.ongoing || meeting.room !== roomName || Date.now() >= startedAt.getTime() + captureLimitMs) {
     throw ErrorWithCode.Factory.BadRequest("The Daily meeting is unavailable for transcription");
   }
+  return queueCapture(bookingUid, id, roomName, roomUrl, title, startedAt);
+}
+
+export function startJitsiCapture(bookingUid: string, room: string, origin: string, title: string) {
+  return queueCapture(bookingUid, room, `jitsi:${room}`, `${origin}/${room}`, title, new Date());
+}
+
+async function queueCapture(
+  bookingUid: string,
+  id: string,
+  roomName: string,
+  roomUrl: string,
+  title: string,
+  startedAt: Date
+) {
   await prisma.$transaction(async (tx) => {
     await tx.meetingTranscription.createMany({
       data: {
@@ -156,13 +171,25 @@ export async function captureStatus(bookingUid: string, id: string | undefined, 
   };
 }
 
-export async function claimCapture() {
+export async function claimCapture(jitsiRoom?: string) {
   const now = new Date();
   await prisma.meetingTranscription.deleteMany({ where: { expiresAt: { lte: now } } });
   const job = await prisma.meetingTranscription.findFirst({
     where: {
       status: { in: [...activeStatuses] },
-      OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }],
+      AND: [
+        { OR: [{ leaseExpiresAt: null }, { leaseExpiresAt: { lt: now } }] },
+        jitsiRoom
+          ? { roomName: `jitsi:${jitsiRoom}` }
+          : {
+              OR: [
+                { roomName: { not: { startsWith: "jitsi:" } } },
+                { status: "FINALIZING" },
+                { stopRequested: true },
+                { startedAt: { lte: new Date(now.getTime() - captureLimitMs) } },
+              ],
+            },
+      ],
     },
     orderBy: { startedAt: "asc" },
     select: {
@@ -206,6 +233,7 @@ export async function claimCapture() {
     roomUrl: job.roomUrl,
     leaseId,
   };
+  if (job.roomName.startsWith("jitsi:")) return { ...claimed, token: null, jitsi: !finalize };
   if (finalize) return { ...claimed, token: null };
   try {
     const meeting = await dailyMeeting(job.dailyMeetingId);

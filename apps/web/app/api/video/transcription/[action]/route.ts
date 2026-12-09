@@ -6,6 +6,7 @@ import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import prisma from "@calcom/prisma";
 import { buildLegacyRequest } from "@lib/buildLegacyCtx";
+import { findJitsiBooking, jitsiJoinWindow, jitsiOrigin, jitsiRoomId } from "@lib/video/jitsi";
 import { captionGrant, equalSecret, readGrant, transcriptionEnabled } from "@lib/video/transcription/access";
 import {
   captureStatus,
@@ -15,6 +16,7 @@ import {
   isPresent,
   processWorkerEvent,
   startCapture,
+  startJitsiCapture,
   stopCapture,
   workerEvent,
 } from "@lib/video/transcription/capture";
@@ -73,12 +75,32 @@ export async function POST(req: NextRequest, context: RouteContext) {
       if (!equalSecret(req.headers.get("authorization") ?? "", expected))
         return json({ error: "Forbidden" }, 403);
       const payload: unknown = await req.json();
-      if (z.object({ type: z.literal("claim") }).safeParse(payload).success)
-        return json(await claimCapture());
+      const claim = z.object({ type: z.literal("claim"), room: jitsiRoomId.optional() }).safeParse(payload);
+      if (claim.success) return json(await claimCapture(claim.data.room));
       return json(await processWorkerEvent(workerEvent.parse(payload)));
     }
     if (req.headers.get("origin") !== new URL(process.env.NEXT_PUBLIC_WEBAPP_URL ?? req.url).origin) {
       return json({ error: "Forbidden" }, 403);
+    }
+    if (action === "jitsi-start" || action === "jitsi-stop") {
+      const { room } = z.object({ room: jitsiRoomId }).parse(await req.json());
+      const origin = jitsiOrigin();
+      const booking = await findJitsiBooking(room);
+      if (!origin || !booking || booking.status !== "ACCEPTED") return json({ error: "Not found" }, 404);
+      if (!(await organizerBooking(booking.uid))) return json({ error: "Forbidden" }, 403);
+      if (action === "jitsi-stop") {
+        await stopCapture(booking.uid, room);
+      } else {
+        const { opensAt, closesAt } = jitsiJoinWindow(booking);
+        if (
+          Date.now() < opensAt ||
+          Date.now() >= closesAt ||
+          booking.eventType?.calVideoSettings?.disableTranscriptionForOrganizer
+        )
+          return json({ error: "Forbidden" }, 403);
+        await startJitsiCapture(booking.uid, room, origin, booking.title);
+      }
+      return json({ ok: true });
     }
     if (action === "authorize") {
       const { bookingUid, meetingId, sessionId } = z

@@ -87,6 +87,8 @@ services:
         required: false
     environment:
       TRANSCRIPTION_WORKER_URL: http://web:3000/api/video/transcription/worker
+    ports:
+      - "${JITSI_BRIDGE_BIND:-127.0.0.1}:8090:8090"
     networks: [app]
     depends_on:
       web:
