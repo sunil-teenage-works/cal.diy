@@ -40,8 +40,9 @@ SMTP_FROM_EMAIL=
 SMTP_FROM_NAME=Cal.diy Meeting Assistant
 ```
 
-- Provide four distinct organizer addresses. Enable the agent only when this
-  distribution is appropriate for confidential booking content.
+- Provide four distinct organizer addresses. To test with one address on the
+  isolated dev instance, set `MEETING_MINUTES_DEV_ALLOW_SINGLE_CC=true` and
+  supply that address in `MEETING_MINUTES_CC`.
 - Use a Gemini Developer API key from Google AI Studio with access to the
   configured model. Choose a model available to that key that supports
   `generateContent` and structured output. The worker authenticates using the

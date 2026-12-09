@@ -10,12 +10,7 @@ const settings = z.object({
   MEETING_MINUTES_CC: z
     .string()
     .transform((value) => value.split(","))
-    .pipe(
-      z
-        .array(normalizedEmail)
-        .length(4)
-        .refine((values) => new Set(values).size === 4)
-    ),
+    .pipe(z.array(normalizedEmail).refine((values) => new Set(values).size === values.length)),
   GEMINI_API_KEY: z.string().trim().min(1),
   GEMINI_MODEL: z
     .string()
@@ -53,7 +48,14 @@ export function readMinutesConfig(
     SMTP_PORT: env.SMTP_PORT || "587",
     SMTP_FROM_NAME: env.SMTP_FROM_NAME || "Cal.diy Meeting Assistant",
   });
-  if (result.success) return result.data;
+  if (result.success) {
+    const recipientCount = result.data.MEETING_MINUTES_CC.length;
+    if (recipientCount === 4) return result.data;
+    if (recipientCount === 1 && env.MEETING_MINUTES_DEV_ALLOW_SINGLE_CC === "true") return result.data;
+    throw ErrorWithCode.Factory.InternalServerError(
+      "Invalid meeting minutes configuration: MEETING_MINUTES_CC"
+    );
+  }
   const names = Array.from(new Set(result.error.issues.map(({ path }) => path[0]))).join(", ");
   throw ErrorWithCode.Factory.InternalServerError(`Invalid meeting minutes configuration: ${names}`);
 }

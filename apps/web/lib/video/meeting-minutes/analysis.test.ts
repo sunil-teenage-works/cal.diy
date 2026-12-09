@@ -102,6 +102,16 @@ describe("meeting minutes analysis", () => {
     expect(() => readMinutesConfig({ ...env, SMTP_PORT: "bad-port" })).toThrow("SMTP_PORT");
   });
 
+  it("accepts exactly one CC address with the dev opt-in", () => {
+    const singleRecipient = { ...env, MEETING_MINUTES_CC: "One@example.test" };
+    const devConfig = { ...singleRecipient, MEETING_MINUTES_DEV_ALLOW_SINGLE_CC: "true" };
+    expect(() => readMinutesConfig(singleRecipient)).toThrow("MEETING_MINUTES_CC");
+    expect(readMinutesConfig(devConfig)?.MEETING_MINUTES_CC).toEqual(["one@example.test"]);
+    expect(() =>
+      readMinutesConfig({ ...devConfig, MEETING_MINUTES_CC: "one@example.test,two@example.test" })
+    ).toThrow("MEETING_MINUTES_CC");
+  });
+
   it("reads the selected version through private storage, orders timed speech, and matches unique names", async () => {
     readTranscript.mockResolvedValue(new Response(source.text));
     const result = await loadTranscripts([source], meeting.participants);
