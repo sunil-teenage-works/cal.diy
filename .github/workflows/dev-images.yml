@@ -101,6 +101,12 @@ jobs:
           "${compose[@]}" exec -T redis redis-cli ping | grep -qx PONG
           curl --fail --silent --show-error http://127.0.0.1:13000/auth/login > /dev/null
           curl --fail --silent --show-error http://127.0.0.1:18080/health | grep -qx OK
+          DEV_TEST_ADMIN_PASSWORD="Aa1$(openssl rand -hex 24)"
+          export DEV_TEST_ADMIN_PASSWORD
+          node deploy/dev/check-admin-provisioning.cjs bootstrap
+          printf '%s\n' 'ADMIN_ONLY_ACCOUNT_CREATION=true' >> "$DEV_CONFIG_DIR/web.env"
+          "${compose[@]}" up -d --no-deps --force-recreate --wait --wait-timeout 240 web
+          node deploy/dev/check-admin-provisioning.cjs verify
       - name: Publish commit-tagged development images
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
