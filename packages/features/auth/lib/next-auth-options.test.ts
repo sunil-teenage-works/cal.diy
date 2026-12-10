@@ -1,3 +1,4 @@
+import process from "node:process";
 import { IdentityProvider, UserPermissionRole } from "@calcom/prisma/enums";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ErrorCode } from "./ErrorCode";
@@ -82,9 +83,12 @@ vi.mock("@calcom/lib/safeStringify", () => ({
   safeStringify: vi.fn((obj) => JSON.stringify(obj)),
 }));
 
+const mockGetUserByEmail = vi.hoisted(() => vi.fn());
+
 vi.mock("./next-auth-custom-adapter", () => ({
   default: vi.fn(() => ({
     linkAccount: vi.fn(),
+    getUserByEmail: mockGetUserByEmail,
   })),
 }));
 
@@ -505,6 +509,38 @@ describe("Azure AD signIn callback", () => {
     getOptions = authModule.getOptions;
     const options = getOptions({ getDubId: () => undefined, getTrackingData: () => ({}) as any });
     signInCallback = options.callbacks!.signIn! as any;
+  });
+
+  describe("Admin-only account creation", () => {
+    beforeEach(() => vi.stubEnv("ADMIN_ONLY_ACCOUNT_CREATION", "true"));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      true,
+      false,
+    ])("allows email sign-in only for existing users (request: %s)", async (verificationRequest) => {
+      const user = { id: "1", email: "user@example.com", name: "User", emailVerified: null };
+      const account = { provider: "email", type: "email" as const, providerAccountId: user.email };
+      const params = { user, account, email: { verificationRequest } };
+      if (!signInCallback) throw new Error("Missing sign-in callback");
+
+      mockGetUserByEmail.mockResolvedValueOnce(null).mockResolvedValueOnce(user);
+
+      await expect(signInCallback(params)).resolves.toBe(false);
+      await expect(signInCallback(params)).resolves.toBe(true);
+    });
+
+    it("denies provisioning through a verified OAuth identity", async () => {
+      if (!signInCallback) throw new Error("Missing sign-in callback");
+
+      await expect(
+        signInCallback({
+          user: { id: "1", email: "new@example.com", name: "New User", emailVerified: new Date() },
+          account: { provider: "google", type: "oauth", providerAccountId: "provider-id" },
+        })
+      ).resolves.toBe(false);
+      expect(mockPrismaUserCreate).not.toHaveBeenCalled();
+    });
   });
 
   describe("Azure AD email verification (xms_edov)", () => {

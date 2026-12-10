@@ -12,6 +12,7 @@ import { CredentialRepository } from "@calcom/features/credentials/repositories/
 import { buildCredentialCreateData } from "@calcom/features/credentials/services/CredentialDataService";
 import { ProfileRepository } from "@calcom/features/profile/repositories/ProfileRepository";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
 import { isPasswordValid } from "@calcom/lib/auth/isPasswordValid";
 import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
 import {
@@ -151,7 +152,6 @@ const checkIfUserShouldBelongToOrg = async (idP: IdentityProvider, email: string
 export async function authorizeCredentials(
   credentials: Record<"email" | "password" | "totpCode" | "backupCode", string> | undefined
 ): Promise<User | null> {
-  log.debug("CredentialsProvider:credentials:authorize", safeStringify({ credentials }));
   if (!credentials) {
     console.error(`For some reason credentials are missing`);
     throw new Error(ErrorCode.InternalServerError);
@@ -798,10 +798,11 @@ export const getOptions = ({
         account,
       } = params;
 
-      log.debug("callbacks:signin", safeStringify(params));
+      log.debug("callbacks:signin", { provider: account?.provider });
 
       if (account?.provider === "email") {
-        return true;
+        if (!isAdminOnlyAccountCreation()) return true;
+        return Boolean(user.email && (await calcomAdapter.getUserByEmail?.(user.email)));
       }
       // In this case we've already verified the credentials in the authorize
       // callback so we can sign the user in.
@@ -1103,6 +1104,8 @@ export const getOptions = ({
           });
           return `/auth/error?error=wrong-provider&provider=${existingUserWithEmail.identityProvider}`;
         }
+
+        if (isAdminOnlyAccountCreation()) return false;
 
         // Associate with organization if enabled by flag and idP is Google or Azure AD
         const { orgUsername, orgId } = await checkIfUserShouldBelongToOrg(idP, user.email);

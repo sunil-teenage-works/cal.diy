@@ -1,16 +1,16 @@
-import { withAppDirSsr } from "app/WithAppDirSsr";
+import { getUserSession } from "@calcom/features/auth/lib/userFromSessionUtils";
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
+import { UserPermissionRole } from "@calcom/prisma/enums";
+import { buildLegacyCtx, buildLegacyRequest } from "@lib/buildLegacyCtx";
+import { getServerSideProps } from "@server/lib/setup/getServerSideProps";
 import type { PageProps as ServerPageProps } from "app/_types";
 import { _generateMetadata } from "app/_utils";
+import { withAppDirSsr } from "app/WithAppDirSsr";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-
-import { buildLegacyCtx } from "@lib/buildLegacyCtx";
-
-import { getServerSideProps } from "@server/lib/setup/getServerSideProps";
-
-import Setup from "~/auth/setup-view";
 import type { PageProps as ClientPageProps } from "~/auth/setup-view";
+import Setup from "~/auth/setup-view";
 
 export const generateMetadata = async () => {
   return await _generateMetadata(
@@ -26,6 +26,11 @@ const getData = withAppDirSsr<ClientPageProps>(getServerSideProps);
 const stepSchema = z.enum(["1", "2", "3", "4"]);
 
 const ServerPage = async ({ params, searchParams: _searchParams }: ServerPageProps) => {
+  if (isAdminOnlyAccountCreation()) {
+    const { user } = await getUserSession({ req: buildLegacyRequest(await headers(), await cookies()) });
+    if (user?.role !== UserPermissionRole.ADMIN) redirect("/auth/login");
+  }
+
   const searchParams = await _searchParams;
   const stepResult = stepSchema.safeParse(searchParams?.step);
 

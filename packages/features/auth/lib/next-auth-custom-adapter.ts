@@ -1,8 +1,9 @@
-import type { Adapter, AdapterUser, AdapterAccount } from "next-auth/adapters";
-
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
+import { ErrorWithCode } from "@calcom/lib/errors";
 import type { PrismaClient } from "@calcom/prisma";
 import type { Account, IdentityProvider, User } from "@calcom/prisma/client";
 import { Prisma } from "@calcom/prisma/client";
+import type { Adapter, AdapterAccount, AdapterUser } from "next-auth/adapters";
 
 const parseIntSafe = (id: string | number): number => {
   if (typeof id === "number") return id;
@@ -63,6 +64,9 @@ const getAccountWhere = (provider: string, providerAccountId: string) => ({
 export default function CalComAdapter(prismaClient: PrismaClient): Adapter {
   return {
     createUser: async (data: Omit<AdapterUser, "id">) => {
+      if (isAdminOnlyAccountCreation()) {
+        throw ErrorWithCode.Factory.Forbidden("Account creation requires an administrator");
+      }
       const user = await prismaClient.user.create({ data: createUserData(data) });
       return toAdapterUser(user);
     },
