@@ -1,6 +1,3 @@
-import type { NextPageContext } from "next/types";
-import superjson from "superjson";
-
 import { httpBatchLink, httpLink, loggerLink, splitLink } from "@trpc/client";
 import type { CreateTRPCNext } from "@trpc/next";
 import { createTRPCNext } from "@trpc/next";
@@ -8,7 +5,8 @@ import { createTRPCNext } from "@trpc/next";
 // https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-8.html#type-only-imports-and-export
 import type { TRPCClientErrorLike } from "@trpc/react-query";
 import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
-
+import type { NextPageContext } from "next/types";
+import superjson from "superjson";
 import type { AppRouter } from "../types/server/routers/_app";
 import { ENDPOINTS } from "./shared";
 
@@ -71,9 +69,10 @@ export const trpc: CreateTRPCNext<AppRouter, NextPageContext, null> = createTRPC
         // adds pretty logs to your console in development and logs errors in production
         loggerLink({
           enabled: (opts) =>
-            (typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
+            !("path" in opts && opts.path === "viewer.users.addWithPassword") &&
+            ((typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
               process.env.NEXT_PUBLIC_LOGGER_LEVEL >= 0) ||
-            (opts.direction === "down" && opts.result instanceof Error),
+              (opts.direction === "down" && opts.result instanceof Error)),
         }),
         splitLink({
           // check for context property `skipBatch`

@@ -1,3 +1,4 @@
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
 import { WEBAPP_URL } from "@calcom/lib/constants";
 import { CreationSource, RedirectType } from "@calcom/prisma/enums";
 import { UserSchema } from "@calcom/prisma/zod/modelSchema/UserSchema";
@@ -6,6 +7,7 @@ import { router } from "@calcom/trpc/server/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { addUserWithPassword, adminAccountInput } from "./addUserWithPassword";
 
 export type UserAdminRouter = typeof userAdminRouter;
 export type UserAdminRouterOutputs = inferRouterOutputs<UserAdminRouter>;
@@ -61,10 +63,14 @@ export const userAdminRouter = router({
     return users;
   }),
   add: authedAdminProcedure.input(userBodySchema).mutation(async ({ ctx, input }) => {
+    if (isAdminOnlyAccountCreation()) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Use password-backed account creation" });
+    }
     const { prisma } = ctx;
     const user = await prisma.user.create({ data: { ...input, creationSource: CreationSource.WEBAPP } });
     return { user, message: `User with id: ${user.id} added successfully` };
   }),
+  addWithPassword: authedAdminProcedure.input(adminAccountInput).mutation(addUserWithPassword),
   update: authedAdminProcedureWithRequestedUser
     .input(userBodySchema.partial())
     .mutation(async ({ ctx, input }) => {

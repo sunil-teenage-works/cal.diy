@@ -1,11 +1,8 @@
 "use client";
 
-import superjson from "superjson";
-
 import { ENDPOINTS } from "@calcom/trpc/react/shared";
-
 import { httpBatchLink, httpLink, loggerLink, splitLink } from "@trpc/client";
-
+import superjson from "superjson";
 import { trpc } from "./trpc";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,9 +40,10 @@ export const trpcClient = trpc.createClient({
     // adds pretty logs to your console in development and logs errors in production
     loggerLink({
       enabled: (opts) =>
-        (typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
+        !("path" in opts && opts.path === "viewer.users.addWithPassword") &&
+        ((typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
           process.env.NEXT_PUBLIC_LOGGER_LEVEL >= 0) ||
-        (opts.direction === "down" && opts.result instanceof Error),
+          (opts.direction === "down" && opts.result instanceof Error)),
     }),
     splitLink({
       // check for context property `skipBatch`

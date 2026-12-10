@@ -5,7 +5,7 @@ import { hashPassword } from "@calcom/lib/auth/hashPassword";
 import logger from "@calcom/lib/logger";
 import slugify from "@calcom/lib/slugify";
 import prisma from "@calcom/prisma";
-import type { CreationSource, UserPermissionRole, IdentityProvider } from "@calcom/prisma/enums";
+import type { CreationSource, IdentityProvider, UserPermissionRole } from "@calcom/prisma/enums";
 
 interface CreateUserInput {
   email: string;
@@ -32,7 +32,7 @@ const log = logger.getSubLogger({ prefix: ["[userCreationService]"] });
 
 export class UserCreationService {
   static async createUser({ data }: { data: CreateUserInput }) {
-    const { email, password, username } = data;
+    const { email, password, username, ...userData } = data;
 
     const shouldLockByDefault = await checkIfEmailIsBlockedInWatchlistController({
       email,
@@ -44,17 +44,16 @@ export class UserCreationService {
 
     const userRepo = new UserRepository(prisma);
     const user = await userRepo.create({
-      ...data,
+      ...userData,
+      email,
       username: slugify(username),
       ...(hashedPassword && { hashedPassword }),
-      organizationId: data?.organizationId ?? null,
+      organizationId: userData.organizationId ?? null,
       locked: shouldLockByDefault,
     });
 
     log.info(`Created user: ${user.id} with locked status of ${user.locked}`);
 
-    const { locked: _locked, ...restUser } = user;
-
-    return restUser;
+    return user;
   }
 }
