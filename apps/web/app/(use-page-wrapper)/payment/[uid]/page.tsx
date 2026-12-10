@@ -1,3 +1,4 @@
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
 import { APP_NAME } from "@calcom/lib/constants";
 import { buildLegacyCtx } from "@lib/buildLegacyCtx";
 import type { PageProps } from "app/_types";
@@ -90,6 +91,6 @@ const ServerPage = async ({ params, searchParams }: PageProps) => {
     buildLegacyCtx(await headers(), await cookies(), await params, await searchParams)
   );
 
-  return <PaymentPage {...props} />;
+  return <PaymentPage {...props} hideSignup={isAdminOnlyAccountCreation()} />;
 };
 export default ServerPage;

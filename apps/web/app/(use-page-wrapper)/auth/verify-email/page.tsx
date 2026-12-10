@@ -1,5 +1,5 @@
+import { isAdminOnlyAccountCreation } from "@calcom/lib/auth/isAdminOnlyAccountCreation";
 import { _generateMetadata } from "app/_utils";
-
 import VerifyEmailPage from "~/auth/verify-email-view";
 
 export const generateMetadata = async () => {
@@ -13,7 +13,7 @@ export const generateMetadata = async () => {
 };
 
 const ServerPageWrapper = async () => {
-  return <VerifyEmailPage />;
+  return <VerifyEmailPage adminOnlyAccountCreation={isAdminOnlyAccountCreation()} />;
 };
 
 export default ServerPageWrapper;

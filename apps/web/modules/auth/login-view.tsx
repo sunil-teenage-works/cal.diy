@@ -34,15 +34,12 @@ interface LoginValues {
   totpCode: string;
   backupCode: string;
   csrfToken: string;
+  adminOnlyAccountCreation?: boolean;
 }
 
-const MicrosoftIcon = () => (
-  <img className="size-4" src="/microsoft-logo.svg" alt="" />
-);
+const MicrosoftIcon = () => <img className="size-4" src="/microsoft-logo.svg" alt="" />;
 
-const GoogleIcon = () => (
-  <img className="size-4" src="/google-icon-colored.svg" alt="" />
-);
+const GoogleIcon = () => <img className="size-4" src="/google-icon-colored.svg" alt="" />;
 
 function BackgroundGrid() {
   const rows = 9;
@@ -103,6 +100,7 @@ function BackgroundGrid() {
 export type PageProps = inferSSRProps<typeof getServerSideProps>;
 export default function Login({
   csrfToken,
+  adminOnlyAccountCreation = false,
   isGoogleLoginEnabled,
   isOutlookLoginEnabled,
   totpEmail,
@@ -172,7 +170,9 @@ export default function Login({
 
   const showSocialLogin = isGoogleLoginEnabled || isOutlookLoginEnabled;
   const showSignupLink =
-    process.env.NEXT_PUBLIC_DISABLE_SIGNUP !== "true" && searchParams?.get("register") !== "false";
+    !adminOnlyAccountCreation &&
+    process.env.NEXT_PUBLIC_DISABLE_SIGNUP !== "true" &&
+    searchParams?.get("register") !== "false";
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-default/80 px-4 py-10">
