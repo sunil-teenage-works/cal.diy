@@ -8,7 +8,7 @@ import type { inferRouterInputs, inferRouterOutputs } from "@trpc/server";
 import type { NextPageContext } from "next/types";
 import superjson from "superjson";
 import type { AppRouter } from "../types/server/routers/_app";
-import { ENDPOINTS } from "./shared";
+import { ENDPOINTS, isSensitiveOperation } from "./shared";
 
 type Maybe<T> = T | null | undefined;
 
@@ -69,7 +69,7 @@ export const trpc: CreateTRPCNext<AppRouter, NextPageContext, null> = createTRPC
         // adds pretty logs to your console in development and logs errors in production
         loggerLink({
           enabled: (opts) =>
-            !("path" in opts && opts.path === "viewer.users.addWithPassword") &&
+            !("path" in opts && isSensitiveOperation(opts.path)) &&
             ((typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
               process.env.NEXT_PUBLIC_LOGGER_LEVEL >= 0) ||
               (opts.direction === "down" && opts.result instanceof Error)),

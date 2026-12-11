@@ -21,6 +21,7 @@ export const ENDPOINTS = [
   "featureOptIn",
   "i18n",
   "me",
+  "meetingLinks",
   "ooo",
   "payments",
   "public",
@@ -37,3 +38,7 @@ export const ENDPOINTS = [
   "filterSegments",
   "phoneNumber",
 ] as const;
+
+export function isSensitiveOperation(path: string) {
+  return path === "viewer.users.addWithPassword" || path.startsWith("viewer.meetingLinks.");
+}

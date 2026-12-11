@@ -1,6 +1,6 @@
 "use client";
 
-import { ENDPOINTS } from "@calcom/trpc/react/shared";
+import { ENDPOINTS, isSensitiveOperation } from "@calcom/trpc/react/shared";
 import { httpBatchLink, httpLink, loggerLink, splitLink } from "@trpc/client";
 import superjson from "superjson";
 import { trpc } from "./trpc";
@@ -40,7 +40,7 @@ export const trpcClient = trpc.createClient({
     // adds pretty logs to your console in development and logs errors in production
     loggerLink({
       enabled: (opts) =>
-        !("path" in opts && opts.path === "viewer.users.addWithPassword") &&
+        !("path" in opts && isSensitiveOperation(opts.path)) &&
         ((typeof process.env.NEXT_PUBLIC_LOGGER_LEVEL === "number" &&
           process.env.NEXT_PUBLIC_LOGGER_LEVEL >= 0) ||
           (opts.direction === "down" && opts.result instanceof Error)),
