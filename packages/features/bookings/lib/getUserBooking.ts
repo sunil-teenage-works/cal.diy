@@ -48,6 +48,7 @@ const getUserBooking = async (uid: string) => {
         },
       },
       eventTypeId: true,
+      meetingLink: { select: { title: true, slug: true } },
       eventType: {
         select: {
           eventName: true,

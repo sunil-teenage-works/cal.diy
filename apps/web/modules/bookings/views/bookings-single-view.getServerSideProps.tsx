@@ -95,7 +95,15 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     });
   }
 
-  const eventTypeRaw = !bookingInfoRaw.eventTypeId
+  const eventTypeRaw = bookingInfoRaw.meetingLink
+    ? {
+        ...getDefaultEvent(bookingInfoRaw.meetingLink.slug),
+        title: bookingInfoRaw.meetingLink.title,
+        eventName: null,
+        isDynamic: false,
+        users: [],
+      }
+    : !bookingInfoRaw.eventTypeId
     ? getDefaultEvent(eventTypeSlug || "")
     : await getEventTypesFromDB(bookingInfoRaw.eventTypeId);
   if (!eventTypeRaw) {

@@ -145,6 +145,7 @@ export const getCalendarLinks = ({
     endTime: Date;
     location: string | null;
     title: string;
+    meetingLink?: { slug: string } | null;
     responses: Prisma.JsonObject;
     metadata: Prisma.JsonObject | null;
   };
@@ -182,7 +183,7 @@ export const getCalendarLinks = ({
   };
 
   // Create event name and description
-  const eventName = getEventName(eventNameObject, true);
+  const eventName = booking.meetingLink ? booking.title : getEventName(eventNameObject, true);
   const eventDescription = eventType.description || "";
 
   // Calculate start and end times

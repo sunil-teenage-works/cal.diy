@@ -412,6 +412,7 @@ function BookingListItem(booking: BookingItemProps) {
                   </Badge>
                 )}
               </div>
+              {booking.meetingLink && <p className="text-subtle text-sm">{booking.meetingLink.title}</p>}
               {booking.description && (
                 <div
                   className="max-w-10/12 text-default sm:max-w-32 md:max-w-52 xl:max-w-80 truncate text-sm"

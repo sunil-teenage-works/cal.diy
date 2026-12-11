@@ -1,5 +1,6 @@
 import { useIsEmbed } from "@calcom/embed-core/embed-iframe";
 import { useIsStandalone } from "@calcom/lib/hooks/useIsStandalone";
+import { UserPermissionRole } from "@calcom/prisma/enums";
 import classNames from "@calcom/ui/classNames";
 import { useSession } from "next-auth/react";
 import { useMemo } from "react";
@@ -11,7 +12,7 @@ import { useMobileMoreItems } from "./useMobileMoreItems";
 
 export const MORE_SEPARATOR_NAME = "more";
 
-const getNavigationItems = (): NavigationItemType[] => [
+const getNavigationItems = (admin: boolean): NavigationItemType[] => [
   {
     name: "event_types_page_title",
     href: "/event-types",
@@ -24,6 +25,8 @@ const getNavigationItems = (): NavigationItemType[] => [
     badge: <UnconfirmedBookingBadge />,
     isCurrent: ({ pathname }) => pathname?.startsWith("/bookings") ?? false,
   },
+  ...(admin ? [{ name: "meeting_links", href: "/meeting-links", icon: "link" as const }] : []),
+  { name: "meeting_link_schedule", href: "/book", icon: "calendar" },
   {
     name: "availability",
     href: "/availability",
@@ -64,8 +67,9 @@ const getNavigationItems = (): NavigationItemType[] => [
 ];
 
 const useNavigationItems = () => {
+  const admin = useSession().data?.user?.role === UserPermissionRole.ADMIN;
   return useMemo(() => {
-    const items = getNavigationItems();
+    const items = getNavigationItems(admin);
 
     const desktopNavigationItems = items.filter((item) => item.name !== MORE_SEPARATOR_NAME);
     const mobileNavigationBottomItems = items.filter(
@@ -80,7 +84,7 @@ const useNavigationItems = () => {
       mobileNavigationBottomItems,
       mobileNavigationMoreItems,
     };
-  }, []);
+  }, [admin]);
 };
 
 export const Navigation = () => {

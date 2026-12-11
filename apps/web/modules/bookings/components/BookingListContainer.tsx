@@ -2,6 +2,7 @@
 
 import dayjs from "@calcom/dayjs";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
+import { UserPermissionRole } from "@calcom/prisma/enums";
 import { trpc } from "@calcom/trpc/react";
 import useMeQuery from "@calcom/trpc/react/hooks/useMeQuery";
 import { Alert } from "@calcom/ui/components/alert";
@@ -11,6 +12,7 @@ import { ToggleGroup } from "@calcom/ui/components/form";
 import { WipeMyCalActionButton } from "@calcom/web/components/apps/wipemycalother/wipeMyCalActionButton";
 import { getCoreRowModel, getSortedRowModel, useReactTable } from "@tanstack/react-table";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useBookingFilters } from "~/bookings/hooks/useBookingFilters";
 import { useBookingListColumns } from "~/bookings/hooks/useBookingListColumns";
@@ -231,6 +233,10 @@ function BookingListInner({
 }
 
 export function BookingListContainer(props: BookingListContainerProps) {
+  const { t } = useLocale();
+  const admin = useSession().data?.user.role === UserPermissionRole.ADMIN;
+  const { data: meetingLinks } = trpc.viewer.meetingLinks.adminList.useQuery(undefined, { enabled: admin });
+  const [meetingLinkId, setMeetingLinkId] = useState<number>();
   const { limit, offset, setPageIndex, isValidatorPending } = useDataTable();
   const { eventTypeIds, teamIds, userIds, dateRange, attendeeName, attendeeEmail, bookingUid } =
     useBookingFilters();
@@ -243,6 +249,7 @@ export function BookingListContainer(props: BookingListContainerProps) {
       filters: {
         statuses: [props.status],
         eventTypeIds,
+        meetingLinkId,
         teamIds,
         userIds,
         attendeeName,
@@ -259,6 +266,7 @@ export function BookingListContainer(props: BookingListContainerProps) {
       offset,
       props.status,
       eventTypeIds,
+      meetingLinkId,
       teamIds,
       userIds,
       attendeeName,
@@ -288,6 +296,19 @@ export function BookingListContainer(props: BookingListContainerProps) {
 
   return (
     <BookingDetailsSheetStoreProvider bookings={bookings}>
+      {admin && !!meetingLinks?.links.length && (
+        <label className="mb-4 flex w-fit items-center gap-2 text-sm">
+          {t("meeting_link_purpose")}
+          <select className="border-default bg-default rounded-md border p-2" value={meetingLinkId ?? ""}
+            onChange={(event) => {
+              setMeetingLinkId(event.target.value ? Number(event.target.value) : undefined);
+              setPageIndex(0);
+            }}>
+            <option value="">{t("meeting_link_all")}</option>
+            {meetingLinks.links.map((link) => <option key={link.id} value={link.id}>{link.title}</option>)}
+          </select>
+        </label>
+      )}
       <BookingListInner
         {...props}
         data={query.data}
