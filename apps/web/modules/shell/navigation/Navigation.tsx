@@ -26,7 +26,7 @@ const getNavigationItems = (admin: boolean): NavigationItemType[] => [
     isCurrent: ({ pathname }) => pathname?.startsWith("/bookings") ?? false,
   },
   ...(admin ? [{ name: "meeting_links", href: "/meeting-links", icon: "link" as const }] : []),
-  { name: "meeting_link_schedule", href: "/book", icon: "calendar" },
+  { name: "meeting_link_schedule", href: "/schedule-a-meeting", icon: "calendar" },
   {
     name: "availability",
     href: "/availability",

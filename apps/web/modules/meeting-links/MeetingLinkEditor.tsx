@@ -71,7 +71,7 @@ export function MeetingLinkEditor() {
                 </Button>
                 {link.published && (
                   <>
-                    <Link className="underline" href={`/book/${link.slug}`}>
+                    <Link className="underline" href={`/schedule-a-meeting/${link.slug}`}>
                       {t("view")}
                     </Link>
                     <Button
