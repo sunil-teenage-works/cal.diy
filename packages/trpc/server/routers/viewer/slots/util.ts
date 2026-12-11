@@ -68,6 +68,7 @@ import { safeStringify } from "@calcom/lib/safeStringify";
 import { withReporting } from "@calcom/lib/sentryWrapper";
 import { PeriodType } from "@calcom/prisma/enums";
 import type { CalendarFetchMode, EventBusyDate, EventBusyDetails } from "@calcom/types/Calendar";
+import type { MeetingLinkSchedule } from "@calcom/features/bookings/lib/meetingLinks";
 import type { CredentialForCalendarService } from "@calcom/types/Credential";
 import { TRPCError } from "@trpc/server";
 import type { Logger } from "tslog";
@@ -886,7 +887,8 @@ export class AvailableSlotsService {
     return fn(input, organizationDetails);
   }
 
-  getAvailableSlots(options: GetScheduleOptions) {
+  getAvailableSlots(options: GetScheduleOptions & { meetingLinkSchedule?: MeetingLinkSchedule }) {
+    if (options.meetingLinkSchedule) return this._getAvailableSlots(options);
     const fn = withReporting(
       withSlotsCache(this.dependencies.redisClient, this._getAvailableSlots.bind(this)),
       "getAvailableSlots"
@@ -894,7 +896,11 @@ export class AvailableSlotsService {
     return fn(options);
   }
 
-  async _getAvailableSlots({ input, ctx }: GetScheduleOptions): Promise<IGetAvailableSlots> {
+  async _getAvailableSlots({
+    input,
+    ctx,
+    meetingLinkSchedule,
+  }: GetScheduleOptions & { meetingLinkSchedule?: MeetingLinkSchedule }): Promise<IGetAvailableSlots> {
     const {
       _enableTroubleshooter: enableTroubleshooter = false,
       _bypassCalendarBusyTimes: bypassBusyCalendarTimes = false,
@@ -912,7 +918,7 @@ export class AvailableSlotsService {
       logger.settings.minLevel = 2;
     }
 
-    const eventType = await this.getRegularOrDynamicEventType(input, orgDetails);
+    const eventType = meetingLinkSchedule?.eventType ?? await this.getRegularOrDynamicEventType(input, orgDetails);
 
     if (!eventType) {
       throw new TRPCError({ code: "NOT_FOUND" });
@@ -989,7 +995,7 @@ export class AvailableSlotsService {
     const allHosts = [...eligibleQualifiedRRHosts, ...eligibleFixedHosts];
 
     // If all hosts are blocked, return empty slots
-    if (allHosts.length === 0) {
+    if (allHosts.length === 0 || (meetingLinkSchedule && allHosts.length !== meetingLinkSchedule.eventType.users.length)) {
       loggerWithEventDetails.info("All hosts are blocked by watchlist, returning empty slots");
       return {
         slots: {},

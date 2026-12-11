@@ -20,6 +20,7 @@ import { googleWorkspaceRouter } from "./googleWorkspace/_router";
 import { holidaysRouter } from "./holidays/_router";
 import { i18nRouter } from "./i18n/_router";
 import { meRouter } from "./me/_router";
+import { meetingLinksRouter } from "./meetingLinks";
 import { oAuthRouter } from "./oAuth/_router";
 import { oooRouter } from "./ooo/_router";
 import { slotsRouter } from "./slots/_router";
@@ -35,6 +36,7 @@ export const viewerRouter = router({
   auth: authRouter,
   deploymentSetup: deploymentSetupRouter,
   bookings: bookingsRouter,
+  meetingLinks: meetingLinksRouter,
   calendars: calendarsRouter,
   calVideo: calVideoRouter,
   credentials: credentialsRouter,

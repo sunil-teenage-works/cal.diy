@@ -14,7 +14,7 @@ export type SortOptions = {
 };
 type GetOptions = {
   ctx: {
-    user: { id: number; email: string; orgId?: number | null };
+    user: { id: number; email: string; orgId?: number | null; canReadMeetingLinkBookings?: boolean };
     prisma: PrismaClient;
     kysely: Kysely<DB>;
   };
@@ -28,6 +28,7 @@ type GetOptions = {
     teamIds?: number[] | undefined;
     userIds?: number[] | undefined;
     eventTypeIds?: number[] | undefined;
+    meetingLinkId?: number;
     attendeeEmail?: string | TextFilterValue;
     attendeeName?: string | TextFilterValue;
     bookingUid?: string | undefined;

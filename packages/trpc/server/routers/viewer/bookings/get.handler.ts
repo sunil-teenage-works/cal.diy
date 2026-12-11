@@ -10,7 +10,7 @@ import { safeStringify } from "@calcom/lib/safeStringify";
 import type { PrismaClient } from "@calcom/prisma";
 import type { Booking } from "@calcom/prisma/client";
 import { Prisma } from "@calcom/prisma/client";
-import { BookingStatus, MembershipRole, SchedulingType } from "@calcom/prisma/enums";
+import { BookingStatus, MembershipRole, SchedulingType, UserPermissionRole } from "@calcom/prisma/enums";
 import { EventTypeMetaDataSchema } from "@calcom/prisma/zod-utils";
 import { TRPCError } from "@trpc/server";
 import type { Kysely, SelectQueryBuilder } from "kysely";
@@ -60,7 +60,10 @@ export const getHandler = async ({ ctx, input }: GetOptions) => {
 
   const { bookings, recurringInfo, totalCount } = await getAllUserBookings({
     ctx: {
-      user: { id: user.id, email: user.email, orgId: user?.profile?.organizationId },
+      user: {
+        id: user.id, email: user.email, orgId: user.profile?.organizationId,
+        canReadMeetingLinkBookings: user.role === UserPermissionRole.ADMIN,
+      },
       prisma: prisma,
       kysely: kysely,
     },
@@ -100,7 +103,7 @@ export async function getBookings({
   take,
   skip,
 }: {
-  user: { id: number; email: string; orgId?: number | null };
+  user: { id: number; email: string; orgId?: number | null; canReadMeetingLinkBookings?: boolean };
   filters: TGetInputSchema["filters"];
   prisma: PrismaClient;
   kysely: Kysely<DB>;
@@ -341,9 +344,21 @@ export async function getBookings({
     }
   }
 
+  if (user.canReadMeetingLinkBookings && !filters?.userIds?.length) {
+    bookingQueries.push({
+      query: kysely.selectFrom("Booking")
+        .select(["Booking.id", "Booking.startTime", "Booking.endTime", "Booking.createdAt", "Booking.updatedAt"])
+        .where("Booking.meetingLinkId", "is not", null),
+      tables: ["Booking"],
+    });
+  }
+
   const queriesWithFilters = bookingQueries.map(({ query, tables }) => {
     // 1. Apply mandatory status filter
     let fullQuery = addStatusesQueryFilters(query, bookingListingByStatus);
+    if (filters?.meetingLinkId) {
+      fullQuery = fullQuery.where("Booking.meetingLinkId", "=", filters.meetingLinkId);
+    }
 
     // 2. Filter by Event Type IDs derived from Team IDs (if provided)
     if (eventTypeIdsFromTeamIdsFilter && eventTypeIdsFromTeamIdsFilter.length > 0) {
@@ -506,6 +521,10 @@ export async function getBookings({
           "Booking.isRecorded",
           "Booking.cancellationReason",
           "Booking.rejectionReason",
+          jsonObjectFrom(
+            eb.selectFrom("MeetingLink").select(["MeetingLink.id", "MeetingLink.title", "MeetingLink.slug"])
+              .whereRef("MeetingLink.id", "=", "Booking.meetingLinkId")
+          ).as("meetingLink"),
           jsonObjectFrom(
             eb
               .selectFrom("EventType")
