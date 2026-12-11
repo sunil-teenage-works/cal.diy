@@ -162,6 +162,7 @@ export function MeetingLinkEditor() {
           </div>
           <fieldset className="grid gap-2">
             <legend className="mb-2">{t("meeting_link_hosts")}</legend>
+            <p className="text-subtle text-sm">{t("meeting_link_availability_owner")}</p>
             <input
               className={fieldClass}
               type="search"
@@ -216,7 +217,7 @@ export function MeetingLinkEditor() {
             <Button
               type="submit"
               loading={save.isPending}
-              disabled={!draft.hostIds.length || !durations.includes(draft.defaultDuration)}>
+              disabled={!durations.includes(draft.defaultDuration)}>
               {t("save")}
             </Button>
             {draft.id && (
