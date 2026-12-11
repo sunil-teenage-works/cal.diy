@@ -16,6 +16,7 @@ import type { CalendarEvent, EventBusyDate } from "@calcom/types/Calendar";
 import type { CredentialPayload, CredentialForCalendarService } from "@calcom/types/Credential";
 import type { EventResult, PartialReference } from "@calcom/types/EventManager";
 import type { VideoCallData } from "@calcom/types/VideoApiAdapter";
+import { createManagedJitsiCall, isManagedJitsiConfigured, JITSI_VIDEO_TYPE } from "./managedJitsi";
 
 const log = logger.getSubLogger({ prefix: ["[features/conferencing/lib] videoClient"] });
 
@@ -45,8 +46,6 @@ const createMeeting = async (
     );
   }
 
-  const videoAdapters = await getVideoAdapters([credential]);
-  const [firstVideoAdapter] = videoAdapters;
   let createdMeeting;
   let returnObject: {
     appName: string;
@@ -65,6 +64,11 @@ const createMeeting = async (
     createdEvent: undefined,
     credentialId: credential.id,
   };
+  if (credential.type === JITSI_VIDEO_TYPE && isManagedJitsiConfigured()) {
+    return { ...returnObject, createdEvent: createManagedJitsiCall(), success: true };
+  }
+
+  const [firstVideoAdapter] = await getVideoAdapters([credential]);
   try {
     // Check to see if video app is enabled
     const enabledApp = await prisma.app.findUnique({

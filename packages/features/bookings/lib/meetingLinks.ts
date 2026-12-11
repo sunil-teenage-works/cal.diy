@@ -1,4 +1,5 @@
 import { OrganizerDefaultConferencingAppType } from "@calcom/app-store/locations";
+import { isManagedJitsiConfigured, JITSI_LOCATION_TYPE } from "@calcom/features/conferencing/lib/managedJitsi";
 import { getDefaultEvent } from "@calcom/features/eventtypes/lib/defaultEvents";
 import { withSelectedCalendars } from "@calcom/features/users/repositories/UserRepository";
 import { ErrorWithCode } from "@calcom/lib/errors";
@@ -58,7 +59,7 @@ export async function loadMeetingLinkSchedule(
     description: link.description,
     length: link.defaultDuration,
     metadata: { ...EventTypeMetaDataSchema.parse({}), multipleDuration: link.durations },
-    locations: [{ type: OrganizerDefaultConferencingAppType }],
+    locations: [{ type: isManagedJitsiConfigured() ? JITSI_LOCATION_TYPE : OrganizerDefaultConferencingAppType }],
     userId: organizer.id,
     users: [organizer],
     isDynamic: false,

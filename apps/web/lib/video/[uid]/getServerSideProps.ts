@@ -5,6 +5,7 @@ import {
 } from "@calcom/app-store/dailyvideo/lib/VideoApiAdapter";
 import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
+import { isManagedJitsiConfigured, JITSI_VIDEO_TYPE } from "@calcom/features/conferencing/lib/managedJitsi";
 import { EventTypeRepository } from "@calcom/features/eventtypes/repositories/eventTypeRepository";
 import { getCalVideoReference } from "@calcom/features/get-cal-video-reference";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
@@ -13,6 +14,7 @@ import { isENVDev } from "@calcom/lib/env";
 import prisma from "@calcom/prisma";
 import MarkdownIt from "markdown-it";
 import type { GetServerSidePropsContext } from "next";
+import { jitsiRoomId } from "../jitsi";
 import { captionGrant, transcriptionEnabled } from "../transcription/access";
 import { latestTranscriptDownload } from "../transcription/capture";
 
@@ -122,10 +124,23 @@ const checkIfUserIsHost = async ({
 
 export async function getServerSideProps(context: GetServerSidePropsContext) {
   const { req } = context;
+  const bookingUid = context.query.uid;
+  if (typeof bookingUid !== "string" || !bookingUid) return { notFound: true } as const;
+
+  if (isManagedJitsiConfigured()) {
+    const reference = await prisma.bookingReference.findFirst({
+      where: { type: JITSI_VIDEO_TYPE, deleted: null, booking: { uid: bookingUid } },
+      select: { uid: true },
+    });
+    const room = jitsiRoomId.safeParse(reference?.uid);
+    if (room.success) {
+      return { redirect: { destination: `/video/jitsi/${room.data}`, permanent: false } };
+    }
+  }
 
   const bookingRepo = new BookingRepository(prisma);
   const booking = await bookingRepo.findBookingIncludeCalVideoSettingsAndReferences({
-    bookingUid: context.query.uid as string,
+    bookingUid,
   });
 
   // Below if block is for local testing purposes only

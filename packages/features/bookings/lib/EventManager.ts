@@ -8,6 +8,11 @@ import { appKeysSchema as calVideoKeysSchema } from "@calcom/app-store/dailyvide
 import { getLocationFromApp, MeetLocationType, MSTeamsLocationType } from "@calcom/app-store/locations";
 import getApps from "@calcom/app-store/utils";
 import { createEvent, updateEvent, deleteEvent } from "@calcom/features/calendars/lib/CalendarManager";
+import {
+  isManagedJitsiConfigured,
+  JITSI_LOCATION_TYPE,
+  JITSI_VIDEO_TYPE,
+} from "@calcom/features/conferencing/lib/managedJitsi";
 import { createMeeting, updateMeeting, deleteMeeting } from "@calcom/features/conferencing/lib/videoClient";
 import { CredentialRepository } from "@calcom/features/credentials/repositories/CredentialRepository";
 import CrmManager from "@calcom/features/crmManager/crmManager";
@@ -1036,6 +1041,21 @@ export default class EventManager {
   private getVideoCredentialByCalendarEvent(event: CalendarEvent): CredentialForCalendarService | undefined {
     if (!event.location) {
       return undefined;
+    }
+
+    if (event.location === JITSI_LOCATION_TYPE && isManagedJitsiConfigured()) {
+      return {
+        id: 0,
+        type: JITSI_VIDEO_TYPE,
+        appId: "jitsi",
+        key: {},
+        encryptedKey: null,
+        userId: null,
+        teamId: null,
+        user: null,
+        invalid: false,
+        delegationCredentialId: null,
+      };
     }
 
     /** @fixme potential bug since Google Meet are saved as `integrations:google:meet` and there are no `google:meet` type in our DB */

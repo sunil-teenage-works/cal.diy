@@ -4,21 +4,12 @@ import prisma from "@calcom/prisma";
 import { z } from "zod";
 import { captureLimitMs } from "./transcription/capture";
 
+export { jitsiOrigin } from "@calcom/features/conferencing/lib/managedJitsi";
+
 export const jitsiRoomId = z
   .string()
   .uuid()
   .transform((value) => value.toLowerCase());
-
-export function jitsiOrigin() {
-  const url = process.env.JITSI_URL;
-  if (!url) return null;
-  try {
-    const address = new URL(url);
-    return address.protocol === "https:" ? address.origin : null;
-  } catch {
-    return null;
-  }
-}
 
 export async function findJitsiBooking(room: string) {
   const reference = await prisma.bookingReference.findFirst({

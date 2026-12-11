@@ -7,12 +7,16 @@ import {
 } from "@calcom/testing/lib/bookingScenario/bookingScenario";
 import { getMockRequestDataForBooking } from "@calcom/testing/lib/bookingScenario/getMockRequestDataForBooking";
 import { setupAndTeardown } from "@calcom/testing/lib/bookingScenario/setupAndTeardown";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("Meeting Link booking pipeline", () => {
   setupAndTeardown();
+  afterEach(() => vi.unstubAllEnvs());
 
-  it("invites a busy co-host and protects the creator from overlapping bookings", async () => {
+  it("creates a managed Jitsi room and invites a busy co-host", async () => {
+    vi.stubEnv("JITSI_URL", "https://meet.example.test");
+    vi.stubEnv("JITSI_APP_ID", "test-app");
+    vi.stubEnv("JITSI_JWT_SECRET", "test-secret");
     const { getRegularBookingService } = await import(
       "@calcom/features/bookings/di/RegularBookingService.container"
     );
@@ -76,7 +80,10 @@ describe("Meeting Link booking pipeline", () => {
         meetingLinkId: true,
         eventTypeId: true,
         userId: true,
+        location: true,
+        metadata: true,
         attendees: { select: { email: true } },
+        references: { select: { type: true, uid: true, meetingUrl: true }, where: { type: { endsWith: "_video" } } },
       },
     });
     expect(stored).toMatchObject({
@@ -84,7 +91,15 @@ describe("Meeting Link booking pipeline", () => {
       meetingLinkId: link.id,
       eventTypeId: null,
       userId: organizer.id,
+      location: "integrations:jitsi",
     });
+    expect(stored.references).toHaveLength(1);
+    expect(stored.references[0]).toMatchObject({
+      type: "jitsi_video",
+      uid: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      meetingUrl: expect.stringContaining(`/video/jitsi/${stored.references[0].uid}`),
+    });
+    expect(stored.metadata).toMatchObject({ videoCallUrl: stored.references[0].meetingUrl });
     expect(stored.attendees.map(({ email }) => email)).toEqual(
       expect.arrayContaining(["client@example.com", cohost.email])
     );
