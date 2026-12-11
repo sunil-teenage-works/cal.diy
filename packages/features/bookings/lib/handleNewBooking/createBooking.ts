@@ -92,7 +92,7 @@ const _createBooking = async ({
     originalRescheduledBooking,
     eventType.paymentAppData,
     eventType.organizerUser,
-    meetingLink ? [evt.organizer.email, ...(evt.team?.members.map(({ email }) => email) ?? [])] : undefined
+    meetingLink ? evt.organizer.email : undefined
   );
 };
 
@@ -103,7 +103,7 @@ async function saveBooking(
   originalRescheduledBooking: OriginalRescheduledBooking,
   paymentAppData: PaymentAppData,
   organizerUser: CreateBookingParams["eventType"]["organizerUser"],
-  meetingLinkHostEmails?: string[]
+  meetingLinkOrganizerEmail?: string
 ) {
   const { newBookingData, originalBookingUpdateDataForCancellation } = bookingAndAssociatedData;
   const createBookingObj = {
@@ -143,10 +143,9 @@ async function saveBooking(
   }
 
   return prisma.$transaction(async (tx) => {
-    if (meetingLinkHostEmails?.length) {
-      for (const email of Array.from(new Set(meetingLinkHostEmails.map((email) => email.toLowerCase()))).sort()) {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
-      }
+    if (meetingLinkOrganizerEmail) {
+      const email = meetingLinkOrganizerEmail.toLowerCase();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
       const conflictingBooking = await tx.booking.findFirst({
         where: {
           id: { not: originalRescheduledBooking?.id },
@@ -154,8 +153,8 @@ async function saveBooking(
           startTime: { lt: newBookingData.endTime },
           endTime: { gt: newBookingData.startTime },
           OR: [
-            { userPrimaryEmail: { in: meetingLinkHostEmails, mode: "insensitive" } },
-            { attendees: { some: { email: { in: meetingLinkHostEmails, mode: "insensitive" } } } },
+            { userPrimaryEmail: { equals: email, mode: "insensitive" } },
+            { attendees: { some: { email: { equals: email, mode: "insensitive" } } } },
           ],
         },
         select: { id: true },

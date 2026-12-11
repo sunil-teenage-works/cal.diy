@@ -279,7 +279,7 @@ export async function computeTeamData({
   isTeamEventType: boolean;
   schedulingType: SchedulingType | null;
   users: (Pick<User, "id" | "name" | "timeZone" | "locale" | "email"> & {
-    destinationCalendar: DestinationCalendar | null;
+    destinationCalendar?: DestinationCalendar | null;
     isFixed?: boolean;
   })[];
   organizerEmail: string;
@@ -1366,7 +1366,7 @@ async function handler(
   const { teamMembers, teamDestinationCalendars } = await computeTeamData({
     isTeamEventType,
     schedulingType: eventType.schedulingType,
-    users,
+    users: meetingLink?.invitedHosts ?? users,
     organizerEmail: organizerUser.email,
   });
 

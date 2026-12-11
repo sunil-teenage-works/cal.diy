@@ -94,6 +94,7 @@ describe("Meeting Links", () => {
     expect(mocks.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          createdById: 4,
           durations: [15, 45],
           hosts: { create: [{ userId: 8 }, { userId: 12 }] },
         }),

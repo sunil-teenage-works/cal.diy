@@ -39,7 +39,7 @@ const pageInput = z
     description: z.string().trim().max(2000),
     durations: z.array(duration).min(1).max(12),
     defaultDuration: duration,
-    hostIds: z.array(z.number().int().positive()).min(1).max(25),
+    hostIds: z.array(z.number().int().positive()).max(25),
     published: z.boolean(),
   })
   .refine(({ durations, defaultDuration }) => durations.includes(defaultDuration));
@@ -140,16 +140,23 @@ export const meetingLinksRouter = router({
     const data = { ...fields, durations: Array.from(new Set(fields.durations)).sort((a, b) => a - b) };
     const create = uniqueHostIds.map((userId) => ({ userId }));
     try {
-      return id
-        ? await ctx.prisma.meetingLink.update({
+      if (id) {
+        return await ctx.prisma.$transaction(async (tx) => {
+          await tx.meetingLink.updateMany({
+            where: { id, createdById: null },
+            data: { createdById: ctx.user.id },
+          });
+          return tx.meetingLink.update({
             where: { id },
             data: { ...data, hosts: { deleteMany: {}, create } },
             select: meetingLinkSelect,
-          })
-        : await ctx.prisma.meetingLink.create({
-            data: { ...data, hosts: { create } },
-            select: meetingLinkSelect,
           });
+        });
+      }
+      return await ctx.prisma.meetingLink.create({
+        data: { ...data, createdById: ctx.user.id, hosts: { create } },
+        select: meetingLinkSelect,
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new TRPCError({ code: "CONFLICT", message: "This meeting link already exists" });

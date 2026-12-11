@@ -22,7 +22,7 @@ export type MeetingLinkSummary = Prisma.MeetingLinkGetPayload<{ select: typeof m
 
 export const publishedMeetingLinkWhere = {
   published: true,
-  hosts: { some: {}, none: { user: { locked: true } } },
+  createdBy: { locked: false },
 } satisfies Prisma.MeetingLinkWhereInput;
 
 export async function loadMeetingLinkSchedule(
@@ -34,22 +34,22 @@ export async function loadMeetingLinkSchedule(
     select: {
       ...meetingLinkSelect,
       published: true,
+      createdBy: { select: { ...userSelect, credentials: { select: credentialForCalendarServiceSelect } } },
       hosts: {
         orderBy: { userId: "asc" },
+        where: { user: { locked: false } },
         select: {
-          user: { select: { ...userSelect, credentials: { select: credentialForCalendarServiceSelect } } },
+          user: { select: { id: true, email: true, name: true, timeZone: true, locale: true } },
         },
       },
     },
   });
 
-  if (!link || (!link.published && !allowUnpublished) || !link.hosts.length) {
-    throw ErrorWithCode.Factory.NotFound("Meeting link is unavailable");
-  }
-  if (link.hosts.some(({ user }) => user.locked)) {
+  if (!link?.createdBy || link.createdBy.locked || (!link.published && !allowUnpublished)) {
     throw ErrorWithCode.Factory.NotFound("Meeting link is unavailable");
   }
 
+  const organizer = withSelectedCalendars(link.createdBy);
   const event = {
     ...getDefaultEvent(link.slug),
     title: link.title,
@@ -59,12 +59,14 @@ export async function loadMeetingLinkSchedule(
     length: link.defaultDuration,
     metadata: { ...EventTypeMetaDataSchema.parse({}), multipleDuration: link.durations },
     locations: [{ type: OrganizerDefaultConferencingAppType }],
-    users: link.hosts.map(({ user }) => withSelectedCalendars(user)),
+    userId: organizer.id,
+    users: [organizer],
     isDynamic: false,
   };
 
   return {
     id: link.id,
+    invitedHosts: link.hosts.flatMap(({ user }) => (user.id === organizer.id ? [] : [user])),
     eventType: { ...event, bookingFields: getBookingFieldsWithSystemFields(event) },
   };
 }

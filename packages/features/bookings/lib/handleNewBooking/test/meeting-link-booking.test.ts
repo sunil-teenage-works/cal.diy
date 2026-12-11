@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 describe("Meeting Link booking pipeline", () => {
   setupAndTeardown();
 
-  it("persists the source and protects a shared host from overlapping meetings", async () => {
+  it("invites a busy co-host and protects the creator from overlapping bookings", async () => {
     const { getRegularBookingService } = await import(
       "@calcom/features/bookings/di/RegularBookingService.container"
     );
@@ -39,17 +39,30 @@ describe("Meeting Link booking pipeline", () => {
         defaultDuration: 15,
         durations: [15, 30, 45],
         published: true,
+        createdById: organizer.id,
         hosts: { create: [{ userId: organizer.id }, { userId: cohost.id }] },
       },
       select: { id: true, slug: true },
     });
     const schedule = await loadMeetingLinkSchedule({ slug: link.slug });
+    expect(schedule.eventType.users.map(({ id }) => id)).toEqual([organizer.id]);
     const bookingData = getMockRequestDataForBooking({
       data: {
         eventTypeId: 0,
         eventTypeSlug: link.slug,
         responses: { email: "client@example.com", name: "Client" },
       },
+    });
+    await prisma.booking.create({
+      data: {
+        uid: "existing-cohost-meeting",
+        title: "Existing co-host meeting",
+        userId: cohost.id,
+        userPrimaryEmail: cohost.email,
+        startTime: new Date(bookingData.start),
+        endTime: new Date(bookingData.end),
+      },
+      select: { id: true },
     });
     const service = getRegularBookingService();
     const booking = await service.bookMeetingLink({
@@ -84,7 +97,7 @@ describe("Meeting Link booking pipeline", () => {
         defaultDuration: 30,
         durations: [30],
         published: true,
-        hosts: { create: [{ userId: cohost.id }] },
+        createdById: organizer.id,
       },
       select: { slug: true },
     });
@@ -99,6 +112,6 @@ describe("Meeting Link booking pipeline", () => {
         },
       })
     ).rejects.toThrow();
-    expect(await prisma.booking.count()).toBe(1);
+    expect(await prisma.booking.count()).toBe(2);
   });
 });

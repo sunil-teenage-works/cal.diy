@@ -425,6 +425,7 @@ model User {
   teams               Membership[]
   bookings            Booking[]
   meetingLinkHosts    MeetingLinkHost[]
+  createdMeetingLinks MeetingLink[]
   clientBookings      Booking[]            @relation("BookedByAdmin")
   schedules           Schedule[]
   defaultScheduleId   Int?
@@ -858,8 +859,12 @@ model MeetingLink {
   defaultDuration Int               @default(15)
   durations       Int[]
   published       Boolean           @default(false)
+  createdById     Int?
+  createdBy       User?             @relation(fields: [createdById], references: [id], onDelete: SetNull)
   hosts           MeetingLinkHost[]
   bookings        Booking[]
+
+  @@index([createdById])
 }
 
 model MeetingLinkHost {
