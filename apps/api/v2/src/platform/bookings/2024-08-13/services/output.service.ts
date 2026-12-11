@@ -66,7 +66,31 @@ const seatedBookingMetadataSchema = z.object({}).catchall(z.string()).describe("
 
 type DatabaseUser = { id: number; name: string | null; email: string; username: string | null };
 
-type DatabaseBooking = Booking & {
+type DatabaseBooking = Pick<
+  Booking,
+  | "id"
+  | "uid"
+  | "title"
+  | "description"
+  | "status"
+  | "cancellationReason"
+  | "cancelledBy"
+  | "rescheduled"
+  | "rescheduledBy"
+  | "fromReschedule"
+  | "startTime"
+  | "endTime"
+  | "eventTypeId"
+  | "location"
+  | "noShowHost"
+  | "responses"
+  | "metadata"
+  | "recurringEventId"
+  | "createdAt"
+  | "updatedAt"
+  | "rating"
+  | "iCalUID"
+> & {
   eventType: {
     id: number;
     slug: string;
@@ -82,7 +106,6 @@ type DatabaseBooking = Booking & {
     bookingSeat?: BookingSeat | null;
   }[];
   user: DatabaseUser | null;
-  createdAt: Date;
 };
 
 type BookingWithUser = Booking & { user: DatabaseUser | null };
