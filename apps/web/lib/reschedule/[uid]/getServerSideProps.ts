@@ -10,6 +10,7 @@ import { getDefaultEvent } from "@calcom/features/eventtypes/lib/defaultEvents";
 import { UserRepository } from "@calcom/features/users/repositories/UserRepository";
 import { maybeGetBookingUidFromSeat } from "@calcom/lib/server/maybeGetBookingUidFromSeat";
 import prisma, { bookingMinimalSelect } from "@calcom/prisma";
+import { UserPermissionRole } from "@calcom/prisma/enums";
 
 const querySchema = z.object({
   uid: z.string(),
@@ -49,6 +50,7 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
       ...bookingMinimalSelect,
       userId: true,
       responses: true,
+      meetingLinkId: true,
       eventType: {
         select: {
           users: {
@@ -98,6 +100,12 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     return {
       notFound: true,
     } as const;
+  }
+  if (booking.meetingLinkId) {
+    const destination = session?.user.role === UserPermissionRole.ADMIN
+      ? `/book/reschedule/${encodeURIComponent(uid)}`
+      : "/book/my-bookings";
+    return { redirect: { destination, permanent: false } } as const;
   }
   const eventType = booking.eventType ? booking.eventType : getDefaultEvent(dynamicEventSlugRef);
 
