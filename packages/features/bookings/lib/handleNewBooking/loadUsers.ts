@@ -36,6 +36,7 @@ export const loadUsers = async ({
   isPlatform,
   routedTeamMemberIds,
   contactOwnerEmail,
+  useConfiguredHosts,
 }: {
   eventType: EventType;
   dynamicUserList: string[];
@@ -44,6 +45,7 @@ export const loadUsers = async ({
   hostname: string;
   forcedSlug: string | undefined;
   isPlatform: boolean;
+  useConfiguredHosts?: boolean;
 }) => {
   try {
     const { currentOrgDomain } = getOrgDomainConfig({
@@ -52,7 +54,7 @@ export const loadUsers = async ({
       isPlatform,
     });
 
-    const users = eventType.id
+    const users = eventType.id || useConfiguredHosts
       ? await loadUsersByEventType(eventType)
       : await loadDynamicUsers(dynamicUserList, currentOrgDomain);
 

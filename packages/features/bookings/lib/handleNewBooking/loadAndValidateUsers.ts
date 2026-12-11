@@ -57,6 +57,7 @@ type EventType = Pick<
 type InputProps = {
   eventType: EventType;
   eventTypeId: number;
+  useConfiguredHosts?: boolean;
   dynamicUserList: string[];
   logger: Logger<unknown>;
   routedTeamMemberIds: number[] | null;
@@ -71,6 +72,7 @@ type InputProps = {
 const _loadAndValidateUsers = async ({
   eventType,
   eventTypeId,
+  useConfiguredHosts,
   dynamicUserList,
   logger,
   routedTeamMemberIds,
@@ -93,10 +95,11 @@ const _loadAndValidateUsers = async ({
     isPlatform,
     routedTeamMemberIds,
     contactOwnerEmail,
+    useConfiguredHosts,
   });
 
   const isDynamicAllowed = !users.some((user) => !user.allowDynamicBooking);
-  if (!isDynamicAllowed && !eventTypeId) {
+  if (!isDynamicAllowed && !eventTypeId && !useConfiguredHosts) {
     logger.warn({
       message: "NewBooking: Some of the users in this group do not allow dynamic booking",
     });
@@ -146,7 +149,7 @@ const _loadAndValidateUsers = async ({
 
   // If all users are blocked, throw 404
   // For team events with some eligible users, continue with graceful degradation
-  if (eligibleUsers.length === 0) {
+  if (eligibleUsers.length === 0 || (useConfiguredHosts && blockedCount > 0)) {
     throw new HttpError({ statusCode: 404, message: "eventTypeUser.notFound" });
   }
 

@@ -424,6 +424,8 @@ model User {
   credentials         Credential[]
   teams               Membership[]
   bookings            Booking[]
+  meetingLinkHosts    MeetingLinkHost[]
+  clientBookings      Booking[]            @relation("BookedByAdmin")
   schedules           Schedule[]
   defaultScheduleId   Int?
   selectedCalendars   SelectedCalendar[]
@@ -848,6 +850,28 @@ enum BookingStatus {
   AWAITING_HOST @map("awaiting_host")
 }
 
+model MeetingLink {
+  id              Int               @id @default(autoincrement())
+  slug            String            @unique
+  title           String
+  description     String
+  defaultDuration Int               @default(15)
+  durations       Int[]
+  published       Boolean           @default(false)
+  hosts           MeetingLinkHost[]
+  bookings        Booking[]
+}
+
+model MeetingLinkHost {
+  meetingLinkId Int
+  userId        Int
+  meetingLink   MeetingLink @relation(fields: [meetingLinkId], references: [id], onDelete: Cascade)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([meetingLinkId, userId])
+  @@index([userId])
+}
+
 model Booking {
   id                     Int                        @id @default(autoincrement())
   uid                    String                     @unique
@@ -861,6 +885,10 @@ model Booking {
   references             BookingReference[]
   eventType              EventType?                 @relation(fields: [eventTypeId], references: [id])
   eventTypeId            Int?
+  meetingLink            MeetingLink?               @relation(fields: [meetingLinkId], references: [id], onDelete: Restrict)
+  meetingLinkId          Int?
+  bookedByAdmin          User?                      @relation("BookedByAdmin", fields: [bookedByAdminId], references: [id], onDelete: SetNull)
+  bookedByAdminId        Int?
   title                  String
   description            String?
   customInputs           Json?
@@ -917,6 +945,8 @@ model Booking {
   // @@partial_index([reassignById])
 
   @@index([eventTypeId])
+  @@index([meetingLinkId])
+  @@index([bookedByAdminId])
   @@index([userId])
   @@index([destinationCalendarId])
   @@index([recurringEventId])

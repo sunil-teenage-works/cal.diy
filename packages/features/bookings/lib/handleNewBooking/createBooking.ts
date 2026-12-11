@@ -1,4 +1,5 @@
 import dayjs from "@calcom/dayjs";
+import { ErrorWithCode } from "@calcom/lib/errors";
 import { isPrismaObjOrUndefined } from "@calcom/lib/isPrismaObj";
 import { withReporting } from "@calcom/lib/sentryWrapper";
 import prisma from "@calcom/prisma";
@@ -17,6 +18,7 @@ import type { PaymentAppData, Tracking } from "./types";
 type ReqBodyWithEnd = TgetBookingDataSchema & { end: string };
 
 type CreateBookingParams = {
+  meetingLink?: { id: number; bookedByAdminId?: number };
   uid: short.SUUID;
   rescheduledBy: string | undefined;
   reqBody: {
@@ -59,6 +61,7 @@ function updateEventDetails(
 
 // Define the function with underscore prefix
 const _createBooking = async ({
+  meetingLink,
   uid,
   reqBody,
   eventType,
@@ -72,6 +75,7 @@ const _createBooking = async ({
   updateEventDetails(evt, originalRescheduledBooking);
 
   const bookingAndAssociatedData = buildNewBookingData({
+    meetingLink,
     uid,
     rescheduledBy,
     reqBody,
@@ -87,7 +91,8 @@ const _createBooking = async ({
     bookingAndAssociatedData,
     originalRescheduledBooking,
     eventType.paymentAppData,
-    eventType.organizerUser
+    eventType.organizerUser,
+    meetingLink ? [evt.organizer.email, ...(evt.team?.members.map(({ email }) => email) ?? [])] : undefined
   );
 };
 
@@ -97,7 +102,8 @@ async function saveBooking(
   bookingAndAssociatedData: ReturnType<typeof buildNewBookingData>,
   originalRescheduledBooking: OriginalRescheduledBooking,
   paymentAppData: PaymentAppData,
-  organizerUser: CreateBookingParams["eventType"]["organizerUser"]
+  organizerUser: CreateBookingParams["eventType"]["organizerUser"],
+  meetingLinkHostEmails?: string[]
 ) {
   const { newBookingData, originalBookingUpdateDataForCancellation } = bookingAndAssociatedData;
   const createBookingObj = {
@@ -137,6 +143,25 @@ async function saveBooking(
   }
 
   return prisma.$transaction(async (tx) => {
+    if (meetingLinkHostEmails?.length) {
+      for (const email of Array.from(new Set(meetingLinkHostEmails.map((email) => email.toLowerCase()))).sort()) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+      }
+      const conflictingBooking = await tx.booking.findFirst({
+        where: {
+          id: { not: originalRescheduledBooking?.id },
+          status: { in: [BookingStatus.ACCEPTED, BookingStatus.PENDING] },
+          startTime: { lt: newBookingData.endTime },
+          endTime: { gt: newBookingData.startTime },
+          OR: [
+            { userPrimaryEmail: { in: meetingLinkHostEmails, mode: "insensitive" } },
+            { attendees: { some: { email: { in: meetingLinkHostEmails, mode: "insensitive" } } } },
+          ],
+        },
+        select: { id: true },
+      });
+      if (conflictingBooking) throw ErrorWithCode.Factory.BadRequest("This time is already booked");
+    }
     if (originalBookingUpdateDataForCancellation) {
       await tx.booking.update(originalBookingUpdateDataForCancellation);
     }
@@ -167,6 +192,7 @@ function getAttendeesData(evt: Pick<CalendarEvent, "attendees" | "team">) {
 
 function buildNewBookingData(params: CreateBookingParams) {
   const {
+    meetingLink,
     uid,
     evt,
     reqBody,
@@ -193,6 +219,8 @@ function buildNewBookingData(params: CreateBookingParams) {
     oneTimePassword: evt.oneTimePassword,
     location: evt.location,
     eventType: eventTypeRel,
+    meetingLink: meetingLink ? { connect: { id: meetingLink.id } } : undefined,
+    bookedByAdmin: meetingLink?.bookedByAdminId ? { connect: { id: meetingLink.bookedByAdminId } } : undefined,
     smsReminderNumber: input.smsReminderNumber,
     metadata: reqBody.metadata,
     attendees: {
@@ -200,8 +228,8 @@ function buildNewBookingData(params: CreateBookingParams) {
         data: attendeesData,
       },
     },
-    dynamicEventSlugRef: !eventType.id ? eventType.slug : null,
-    dynamicGroupSlugRef: !eventType.id ? (reqBody.user as string).toLowerCase() : null,
+    dynamicEventSlugRef: !eventType.id && !meetingLink ? eventType.slug : null,
+    dynamicGroupSlugRef: !eventType.id && !meetingLink ? (reqBody.user as string).toLowerCase() : null,
     iCalUID: evt.iCalUID ?? "",
     iCalSequence: originalRescheduledBooking ? evt.iCalSequence || 1 : 0,
     user: {
@@ -254,6 +282,7 @@ function buildNewBookingData(params: CreateBookingParams) {
       originalBookingUpdateDataForCancellation = {
         where: {
           id: originalRescheduledBooking.id,
+          ...(meetingLink && { status: BookingStatus.ACCEPTED }),
         },
         data: {
           rescheduled: true,

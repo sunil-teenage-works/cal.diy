@@ -97,6 +97,7 @@ import { getBookingData } from "../handleNewBooking/getBookingData";
 import { getCustomInputsResponses } from "../handleNewBooking/getCustomInputsResponses";
 import { getEventType } from "../handleNewBooking/getEventType";
 import type { getEventTypeResponse } from "../handleNewBooking/getEventTypesFromDB";
+import type { MeetingLinkSchedule } from "../meetingLinks";
 import { getLocationValuesForDb } from "../handleNewBooking/getLocationValuesForDb";
 import { getRequiresConfirmationFlags } from "../handleNewBooking/getRequiresConfirmationFlags";
 import { getSeatedBooking } from "../handleNewBooking/getSeatedBooking";
@@ -190,6 +191,8 @@ export const buildDryRunBooking = ({
     iCalUID: "DRY_RUN_ICAL_UID",
     status: BookingStatus.ACCEPTED,
     eventTypeId: eventTypeId,
+    meetingLinkId: null,
+    bookedByAdminId: null,
     user: sanitizedOrganizerUser,
     userId: sanitizedOrganizerUser.id,
     userUuid: sanitizedOrganizerUser.uuid,
@@ -486,7 +489,7 @@ async function validateRescheduleRestrictions({
 
 async function handler(
   this: RegularBookingService,
-  input: BookingHandlerInput,
+  input: BookingHandlerInput & { meetingLink?: MeetingLinkSchedule & { bookedByAdminId?: number; title: string } },
   deps: IBookingServiceDependencies,
   bookingDataSchemaGetter: BookingDataSchemaGetter = getBookingDataSchema
 ) {
@@ -506,6 +509,7 @@ async function handler(
     skipEventLimitsCheck = false,
     skipCalendarSyncTaskCreation = false,
     traceContext: passedTraceContext,
+    meetingLink,
   } = input;
   let bookingEmailsAndSmsTaskerAction: BookingActionType = BookingActionMap.requested;
 
@@ -521,10 +525,20 @@ async function handler(
 
   const isPlatformBooking = !!platformClientId;
 
-  const eventType = await getEventType({
+  const eventType = meetingLink?.eventType ?? await getEventType({
     eventTypeId: rawBookingData.eventTypeId,
     eventTypeSlug: rawBookingData.eventTypeSlug,
   });
+
+  if (!meetingLink && rawBookingData.rescheduleUid) {
+    const original = await deps.prismaClient.booking.findUnique({
+      where: { uid: rawBookingData.rescheduleUid },
+      select: { meetingLinkId: true },
+    });
+    if (original?.meetingLinkId) {
+      throw new HttpError({ statusCode: 400, message: "Use the Meeting Link to reschedule this booking" });
+    }
+  }
 
   // Early validation: Check reschedule restrictions if rescheduling
   await validateRescheduleRestrictions({
@@ -795,6 +809,7 @@ async function handler(
     isPlatform: isPlatformBooking,
     eventType,
     eventTypeId,
+    useConfiguredHosts: !!meetingLink,
     dynamicUserList,
     logger: tracingLogger,
     routedTeamMemberIds: routedTeamMemberIds ?? null,
@@ -1357,7 +1372,7 @@ async function handler(
 
   const teamInfo = eventType.team;
 
-  const eventName = getEventName(eventNameObject);
+  const eventName = meetingLink?.title || getEventName(eventNameObject);
 
   let evt: BuiltCalendarEvent = new CalendarEventBuilder({
     bookerUrl,
@@ -1427,7 +1442,7 @@ async function handler(
       isTeamEventType
         ? {
             members: teamMembers,
-            name: teamInfo?.name || "Nameless",
+            name: teamInfo?.name || meetingLink?.eventType.title || "Nameless",
             id: teamInfo?.id ?? 0,
           }
         : undefined
@@ -1497,7 +1512,7 @@ async function handler(
     const randomOrganizerName =
       DECOY_ORGANIZER_NAMES[Math.floor(Math.random() * DECOY_ORGANIZER_NAMES.length)];
 
-    const eventName = getEventName({
+    const eventName = meetingLink?.title || getEventName({
       ...eventNameObject,
       host: randomOrganizerName,
     });
@@ -1704,6 +1719,7 @@ async function handler(
   try {
     if (!isDryRun) {
       booking = await createBooking({
+        meetingLink,
         uid,
         rescheduledBy: reqBody.rescheduledBy,
         reqBody: {
@@ -2660,6 +2676,14 @@ export class RegularBookingService implements IBookingService {
       },
       this.deps
     );
+  }
+
+  async bookMeetingLink(input: {
+    bookingData: CreateRegularBookingData & { responses: { name: string; email: string } };
+    meetingLink: MeetingLinkSchedule & { bookedByAdminId?: number; title: string };
+    bookingMeta?: CreateBookingMeta;
+  }) {
+    return handler.call(this, { ...input.bookingMeta, bookingData: input.bookingData, meetingLink: input.meetingLink }, this.deps);
   }
 
   async rescheduleBooking(input: { bookingData: CreateRegularBookingData; bookingMeta?: CreateBookingMeta }) {
