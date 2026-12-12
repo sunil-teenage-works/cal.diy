@@ -1,5 +1,6 @@
 "use client";
 
+import process from "node:process";
 import { ErrorCode } from "@calcom/features/auth/lib/ErrorCode";
 import { HOSTED_CAL_FEATURES, WEBAPP_URL, WEBSITE_URL } from "@calcom/lib/constants";
 import { emailRegex } from "@calcom/lib/emailSchema";
@@ -147,6 +148,12 @@ export default function Login({
   const safeCallbackUrl = getSafeRedirectUrl(callbackUrl);
 
   callbackUrl = safeCallbackUrl || "";
+  const returnToBooking = safeCallbackUrl ? new URL(safeCallbackUrl) : null;
+  const isBookingOverlay =
+    returnToBooking?.origin === new URL(WEBAPP_URL).origin &&
+    /^\/book\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(returnToBooking.pathname) &&
+    returnToBooking.searchParams.get("overlayCalendar") === "true";
+  if (isBookingOverlay) returnToBooking.searchParams.delete("overlayCalendar");
 
   const onSubmit = async (values: LoginValues) => {
     setErrorMessage(null);
@@ -317,6 +324,14 @@ export default function Login({
                 {twoFactorRequired ? t("submit") : t("continue")}
               </Button>
             </form>
+
+            {isBookingOverlay && (
+              <Link
+                className="text-subtle mt-4 block text-center text-sm underline"
+                href={returnToBooking.pathname + returnToBooking.search}>
+                {t("meeting_link_back_to_booking")}
+              </Link>
+            )}
 
             {/* Two Factor Footer */}
             {twoFactorRequired && (
