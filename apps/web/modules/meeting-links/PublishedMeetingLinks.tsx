@@ -38,7 +38,10 @@ export async function renderPublishedMeetingLinks(basePath: "/book" | "/schedule
                   )}
                   <span className="bg-muted inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium">
                     <Icon name="clock" className="size-3.5" />
-                    {t("meeting_link_duration_options", { durations: link.durations.join(" / ") })}
+                    {t("meeting_link_duration_options", {
+                      durations: link.durations.join(" / "),
+                      interpolation: { escapeValue: false },
+                    })}
                   </span>
                 </Link>
               </li>
