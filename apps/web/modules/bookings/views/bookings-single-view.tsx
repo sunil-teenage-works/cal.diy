@@ -590,7 +590,9 @@ export default function Success(props: PageProps) {
                             <div className="font-medium">{t("rescheduled_by")}</div>
                             <div className="col-span-2 mb-6 last:mb-0">
                               <p className="wrap-break-word">{previousBooking?.rescheduledBy}</p>
-                              <Link className="text-sm underline" href={`/booking/${previousBooking?.uid}`}>
+                              <Link
+                                className="text-sm underline"
+                                href={`${bookingInfo.meetingLink ? "/book" : ""}/booking/${previousBooking?.uid}`}>
                                 {t("original_booking")}
                               </Link>
                             </div>
@@ -645,7 +647,7 @@ export default function Success(props: PageProps) {
                                     </span>
                                     <Badge variant="blue">{t("Host")}</Badge>
                                   </div>
-                                  {!bookingInfo.eventType?.hideOrganizerEmail && (
+                                  {!bookingInfo.meetingLink && !bookingInfo.eventType?.hideOrganizerEmail && (
                                     <p className="text-default" data-testid="booking-host-email">
                                       {bookingInfo?.userPrimaryEmail ?? bookingInfo.user.email}
                                     </p>
@@ -723,7 +725,9 @@ export default function Success(props: PageProps) {
                           </>
                         )}
 
-                        {rescheduledToUid ? <RescheduledToLink rescheduledToUid={rescheduledToUid} /> : null}
+                        {rescheduledToUid ? (
+                          <RescheduledToLink rescheduledToUid={rescheduledToUid} publicMeeting={!!bookingInfo.meetingLink} />
+                        ) : null}
 
                         {bookingInfo?.description && (
                           <>
@@ -888,7 +892,7 @@ export default function Success(props: PageProps) {
                                     !isRescheduleDisabled && (
                                       <span className="text-default inline">
                                         <Link
-                                          href={`/reschedule/${seatReferenceUid || bookingInfo?.uid}${
+                                          href={`${bookingInfo.meetingLink ? "/book" : ""}/reschedule/${seatReferenceUid || bookingInfo?.uid}${
                                             currentUserEmail
                                               ? `?rescheduledBy=${encodeURIComponent(currentUserEmail)}`
                                               : ""
@@ -1081,7 +1085,8 @@ export default function Success(props: PageProps) {
                         description={t("no_show_description")}
                         buttonRaw={
                           !props.recurringBookings ? (
-                            <Button href={`/reschedule/${seatReferenceUid || bookingInfo?.uid}`}>
+                            <Button
+                              href={`${bookingInfo.meetingLink ? "/book" : ""}/reschedule/${seatReferenceUid || bookingInfo?.uid}`}>
                               {t("reschedule")}
                             </Button>
                           ) : undefined
@@ -1163,14 +1168,14 @@ export default function Success(props: PageProps) {
   );
 }
 
-const RescheduledToLink = ({ rescheduledToUid }: { rescheduledToUid: string }) => {
+const RescheduledToLink = ({ rescheduledToUid, publicMeeting }: { rescheduledToUid: string; publicMeeting: boolean }) => {
   const { t } = useLocale();
   return (
     <>
       <div className="mt-3 font-medium">{t("rescheduled")}</div>
       <div className="col-span-2 mb-2 mt-3">
         <span className="underline">
-          <Link href={`/booking/${rescheduledToUid}`}>
+          <Link href={`${publicMeeting ? "/book" : ""}/booking/${rescheduledToUid}`}>
             <div className="flex items-center gap-1">
               {t("view_booking")}
               <ExternalLinkIcon className="h-4 w-4" />

@@ -6,7 +6,9 @@ import type { RouterOutputs } from "@calcom/trpc/react";
 import { trpc } from "@calcom/trpc/react";
 import { Button } from "@calcom/ui/components/button";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { PublicMeetingScheduler } from "./PublicMeetingScheduler";
 
 type VisitorBooking = RouterOutputs["viewer"]["meetingLinks"]["myBookings"][number];
 type Reschedule = { name: string; email: string; code?: string; uid: string; title: string };
@@ -181,6 +183,7 @@ export function MeetingScheduler({
 
 export function VisitorBookings() {
   const { t, i18n } = useLocale();
+  const requestedReschedule = useSearchParams()?.get("reschedule");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [rows, setRows] = useState<VisitorBooking[]>([]);
@@ -191,6 +194,16 @@ export function VisitorBookings() {
     onSuccess(data, request) {
       setRows((current) => (request.cursor ? [...current, ...data] : data));
       setPageSize(data.length);
+      if (requestedReschedule) {
+        const target = data.find(
+          (booking) =>
+            booking.uid === requestedReschedule &&
+            booking.canReschedule &&
+            booking.status === "ACCEPTED" &&
+            new Date(booking.startTime) > new Date()
+        );
+        if (target) setSelected(target);
+      }
     },
   });
   const displayTime = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" });
@@ -202,7 +215,7 @@ export function VisitorBookings() {
           {t("back")}
         </button>
         <h2 className="font-semibold">{selected.meetingLink.title}</h2>
-        <MeetingScheduler
+        <PublicMeetingScheduler
           link={selected.meetingLink}
           reschedule={{
             uid: selected.uid,
@@ -212,7 +225,6 @@ export function VisitorBookings() {
             title: selected.title,
           }}
           onComplete={() => {
-            setSelected(undefined);
             bookings.mutate({ email, code });
           }}
         />
@@ -289,17 +301,18 @@ export function VisitorBookings() {
             {booking.meetingLink && <p>{booking.meetingLink.title}</p>}
             <p className="text-subtle text-sm">{displayTime.format(new Date(booking.startTime))}</p>
             <p className="text-subtle text-sm">{t(booking.status.toLowerCase())}</p>
-            {booking.meetingLink &&
-            booking.status === "ACCEPTED" &&
-            new Date(booking.startTime) > new Date() ? (
-              <button type="button" className="mt-2 underline" onClick={() => setSelected(booking)}>
-                {t("reschedule")}
-              </button>
-            ) : (
-              <Link className="mt-2 inline-block underline" href={`/booking/${booking.uid}`}>
+            <div className="mt-3 flex gap-4 text-sm">
+              <Link className="underline" href={`/book/booking/${booking.uid}`}>
                 {t("view")}
               </Link>
-            )}
+              {booking.canReschedule &&
+                booking.status === "ACCEPTED" &&
+                new Date(booking.startTime) > new Date() && (
+                  <button type="button" className="underline" onClick={() => setSelected(booking)}>
+                    {t("reschedule")}
+                  </button>
+                )}
+            </div>
           </li>
         ))}
       </ul>

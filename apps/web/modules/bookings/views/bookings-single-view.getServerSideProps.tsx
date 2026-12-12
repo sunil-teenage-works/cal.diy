@@ -1,6 +1,7 @@
 import { eventTypeMetaDataSchemaWithTypedApps } from "@calcom/app-store/zod-utils";
 import { getServerSession } from "@calcom/features/auth/lib/getServerSession";
 import getBookingInfo from "@calcom/features/bookings/lib/getBookingInfo";
+import { MEETING_LINK_ORGANIZER } from "@calcom/features/bookings/lib/meetingLinkBrand";
 import { BookingRepository } from "@calcom/features/bookings/repositories/BookingRepository";
 import { getDefaultEvent } from "@calcom/features/eventtypes/lib/defaultEvents";
 import { getBrandingForEventType } from "@calcom/features/profile/lib/getBranding";
@@ -9,7 +10,7 @@ import { parseRecurringEvent } from "@calcom/lib/isRecurringEvent";
 import { markdownToSafeHTML } from "@calcom/lib/markdownToSafeHTML";
 import { maybeGetBookingUidFromSeat } from "@calcom/lib/server/maybeGetBookingUidFromSeat";
 import prisma from "@calcom/prisma";
-import { customInputSchema } from "@calcom/prisma/zod-utils";
+import { bookingResponses, customInputSchema } from "@calcom/prisma/zod-utils";
 import { meRouter } from "@calcom/trpc/server/routers/viewer/me/_router";
 import type { inferSSRProps } from "@lib/types/inferSSRProps";
 import { createRouterCaller } from "app/_trpc/context";
@@ -162,11 +163,14 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
     }),
   };
 
+  const isMeetingLink = !!bookingInfoRaw.meetingLink;
+  const publicResponses = isMeetingLink ? bookingResponses.safeParse(bookingInfo.responses) : null;
+  const publicGuests = new Set(publicResponses?.success ? publicResponses.data?.guests : []);
   const profile = {
-    name: eventType.team?.name || eventType.users[0]?.name || null,
-    email: eventType.team ? null : eventType.users[0].email || null,
+    name: isMeetingLink ? MEETING_LINK_ORGANIZER : eventType.team?.name || eventType.users[0]?.name || null,
+    email: isMeetingLink || eventType.team ? null : eventType.users[0].email || null,
     ...getBrandingForEventType({ eventType: eventTypeRaw }),
-    slug: eventType.team?.slug || eventType.users[0]?.username || null,
+    slug: isMeetingLink ? null : eventType.team?.slug || eventType.users[0]?.username || null,
   };
 
   const userId = session?.user?.id;
@@ -252,20 +256,38 @@ export async function getServerSideProps(context: GetServerSidePropsContext) {
   return {
     props: {
       orgSlug: currentOrgDomain,
-      themeBasis: eventType.team ? eventType.team.slug : eventType.users[0]?.username,
-      hideBranding: isPlatformBooking
-        ? true
-        : await shouldHideBrandingForEvent({
-            eventTypeId: eventType.id,
-            team: eventType?.parent?.team ?? eventType?.team,
-            owner: eventType.users[0] ?? null,
-            organizationId: session?.user?.profile?.organizationId ?? session?.user?.org?.id ?? null,
-          }),
+      themeBasis: isMeetingLink
+        ? "book"
+        : eventType.team
+          ? eventType.team.slug
+          : eventType.users[0]?.username,
+      hideBranding:
+        isMeetingLink || isPlatformBooking
+          ? true
+          : await shouldHideBrandingForEvent({
+              eventTypeId: eventType.id,
+              team: eventType?.parent?.team ?? eventType?.team,
+              owner: eventType.users[0] ?? null,
+              organizationId: session?.user?.profile?.organizationId ?? session?.user?.org?.id ?? null,
+            }),
       profile,
-      eventType,
+      eventType: isMeetingLink ? { ...eventType, hideOrganizerEmail: true, users: [] } : eventType,
       recurringBookings: await getRecurringBookings(bookingInfo.recurringEventId),
       dynamicEventName: bookingInfo?.eventType?.eventName || "",
-      bookingInfo,
+      bookingInfo: isMeetingLink
+        ? {
+            ...bookingInfo,
+            attendees: bookingInfo.attendees.filter((attendee, index) => index === 0 || publicGuests.has(attendee.email)),
+            userPrimaryEmail: null,
+            user: bookingInfo.user && {
+              ...bookingInfo.user,
+              name: MEETING_LINK_ORGANIZER,
+              avatarUrl: null,
+              username: null,
+              email: "",
+            },
+          }
+        : bookingInfo,
       previousBooking: sanitizedPreviousBooking,
       paymentStatus: payment,
       ...(tz && { tz }),
