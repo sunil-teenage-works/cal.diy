@@ -51,6 +51,7 @@ export type DatePickerProps = {
   isCompact?: boolean;
   // Whether to show the no availability dialog
   showNoAvailabilityDialog?: boolean;
+  autoSelect?: boolean;
 };
 
 const Day = ({
@@ -283,6 +284,7 @@ const Days = ({
    */
 
   const useHandleInitialDateSelection = () => {
+    if (props.autoSelect === false) return;
     // Don't auto-select date when slots view on small screen is enabled on mobile
     if (slotsViewOnSmallScreen) {
       return;
