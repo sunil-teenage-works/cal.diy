@@ -53,6 +53,8 @@ export async function loadMeetingLinkSchedule(
   const organizer = withSelectedCalendars(link.createdBy);
   const event = {
     ...getDefaultEvent(link.slug),
+    disableGuests: false,
+    hideOrganizerEmail: true,
     title: link.title,
     eventName: null,
     slug: link.slug,

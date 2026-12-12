@@ -9,6 +9,7 @@ export async function getBookingToDelete(id: number | undefined, uid: string | u
     },
     select: {
       ...bookingMinimalSelect,
+      meetingLinkId: true,
       recurringEventId: true,
       userId: true,
       user: {

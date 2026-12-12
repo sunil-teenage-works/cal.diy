@@ -54,7 +54,12 @@ describe("Meeting Link booking pipeline", () => {
       data: {
         eventTypeId: 0,
         eventTypeSlug: link.slug,
-        responses: { email: "client@example.com", name: "Client" },
+        responses: {
+          email: "client@example.com",
+          name: "Client",
+          notes: "Please review the agenda.",
+          guests: ["guest@example.com"],
+        },
       },
     });
     await prisma.booking.create({
@@ -77,17 +82,22 @@ describe("Meeting Link booking pipeline", () => {
       where: { uid: booking.uid },
       select: {
         title: true,
+        description: true,
         meetingLinkId: true,
         eventTypeId: true,
         userId: true,
         location: true,
         metadata: true,
         attendees: { select: { email: true } },
-        references: { select: { type: true, uid: true, meetingUrl: true }, where: { type: { endsWith: "_video" } } },
+        references: {
+          select: { type: true, uid: true, meetingUrl: true },
+          where: { type: { endsWith: "_video" } },
+        },
       },
     });
     expect(stored).toMatchObject({
       title: "Review the API",
+      description: "Please review the agenda.",
       meetingLinkId: link.id,
       eventTypeId: null,
       userId: organizer.id,
@@ -101,7 +111,7 @@ describe("Meeting Link booking pipeline", () => {
     });
     expect(stored.metadata).toMatchObject({ videoCallUrl: stored.references[0].meetingUrl });
     expect(stored.attendees.map(({ email }) => email)).toEqual(
-      expect.arrayContaining(["client@example.com", cohost.email])
+      expect.arrayContaining(["client@example.com", "guest@example.com", cohost.email])
     );
 
     const overlappingLink = await prisma.meetingLink.create({

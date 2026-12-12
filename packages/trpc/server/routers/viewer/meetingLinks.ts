@@ -10,9 +10,10 @@ import { hashEmail } from "@calcom/lib/server/PiiHasher";
 import { prisma } from "@calcom/prisma";
 import { Prisma } from "@calcom/prisma/client";
 import { BookingStatus, CreationSource } from "@calcom/prisma/enums";
+import { bookingResponses } from "@calcom/prisma/zod-utils";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { authedAdminProcedure } from "../../procedures/authedProcedure";
+import authedProcedure, { authedAdminProcedure } from "../../procedures/authedProcedure";
 import publicProcedure from "../../procedures/publicProcedure";
 import { router } from "../../trpc";
 
@@ -52,6 +53,8 @@ const bookingInput = z.object({
   title: z.string().trim().max(120),
   name: z.string().trim().min(1).max(120),
   email,
+  notes: z.string().trim().max(2000).optional(),
+  guests: z.array(email).max(10).optional(),
   rescheduleUid: z.string().min(1).max(64).optional(),
   code: z
     .string()
@@ -74,6 +77,8 @@ async function book(input: z.infer<typeof bookingInput>, bookedByAdminId?: numbe
     { slug: input.slug },
     { allowUnpublished: !!input.rescheduleUid }
   );
+  let notes = input.notes;
+  let guests = input.guests;
   if (input.rescheduleUid) {
     const original = await prisma.booking.findFirst({
       where: {
@@ -83,9 +88,18 @@ async function book(input: z.infer<typeof bookingInput>, bookedByAdminId?: numbe
         startTime: { gt: new Date() },
         attendees: { some: { email: { equals: input.email, mode: "insensitive" } } },
       },
-      select: { id: true },
+      select: {
+        description: true,
+        responses: true,
+        attendees: { orderBy: { id: "asc" }, take: 1, select: { email: true } },
+      },
     });
-    if (!original) throw new TRPCError({ code: "NOT_FOUND" });
+    if (!original || original.attendees[0]?.email.toLowerCase() !== input.email) {
+      throw new TRPCError({ code: "NOT_FOUND" });
+    }
+    notes ??= original.description ?? undefined;
+    const originalResponses = bookingResponses.safeParse(original.responses);
+    guests ??= originalResponses.success ? originalResponses.data?.guests : undefined;
   }
   if (!schedule.eventType.metadata.multipleDuration?.includes(input.duration)) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an available duration" });
@@ -105,10 +119,17 @@ async function book(input: z.infer<typeof bookingInput>, bookedByAdminId?: numbe
         metadata: {},
         creationSource: CreationSource.WEBAPP,
         rescheduleUid: input.rescheduleUid,
-        responses: { name: input.name, email: input.email },
+        responses: {
+          name: input.name,
+          email: input.email,
+          notes,
+          guests:
+            guests && Array.from(new Set(guests.filter((guest) => guest.toLowerCase() !== input.email))),
+        },
       },
     });
-    return { uid: booking.uid };
+    if (!booking.uid) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
+    return { uid: String(booking.uid) };
   } catch (error) {
     if (error instanceof HttpError && error.statusCode < 500) {
       throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
@@ -206,6 +227,36 @@ export const meetingLinksRouter = router({
       });
       return slots;
     }),
+  overlay: authedProcedure
+    .input(
+      z.object({
+        startTime: time,
+        endTime: time,
+        timeZone: timeZoneSchema,
+        calendars: z
+          .array(z.object({ credentialId: z.number().int().positive(), externalId: z.string().min(1) }))
+          .min(1)
+          .max(50),
+      })
+    )
+    .query(async ({ ctx, input }) => {
+      const range = Date.parse(input.endTime) - Date.parse(input.startTime);
+      if (range <= 0 || range > 32 * DAY) throw new TRPCError({ code: "BAD_REQUEST" });
+      const { calendarOverlayHandler } = await import("./availability/calendarOverlay.handler");
+      const conflicts = await calendarOverlayHandler({
+        ctx,
+        input: {
+          dateFrom: input.startTime,
+          dateTo: input.endTime,
+          loggedInUsersTz: input.timeZone,
+          calendarsToLoad: input.calendars,
+        },
+      });
+      return conflicts.map(({ start, end }) => ({
+        start: new Date(start).getTime(),
+        end: new Date(end).getTime(),
+      }));
+    }),
   book: publicProcedure.input(bookingInput).mutation(async ({ input }) => {
     await checkRateLimitAndThrowError({
       rateLimitingType: "core",
@@ -226,8 +277,11 @@ export const meetingLinksRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await confirmVisitorEmail(input.email, input.code);
-      return ctx.prisma.booking.findMany({
-        where: { attendees: { some: { email: { equals: input.email, mode: "insensitive" } } } },
+      const bookings = await ctx.prisma.booking.findMany({
+        where: {
+          meetingLinkId: { not: null },
+          attendees: { some: { email: { equals: input.email, mode: "insensitive" } } },
+        },
         select: {
           id: true,
           uid: true,
@@ -237,14 +291,19 @@ export const meetingLinksRouter = router({
           status: true,
           meetingLink: { select: meetingLinkSelect },
           attendees: {
-            where: { email: { equals: input.email, mode: "insensitive" } },
-            select: { name: true },
+            orderBy: { id: "asc" },
+            select: { name: true, email: true },
             take: 1,
           },
         },
         ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
         orderBy: { id: "desc" },
         take: 25,
+      });
+      return bookings.map(({ attendees, ...booking }) => {
+        const booker = attendees[0];
+        const canReschedule = booker?.email.toLowerCase() === input.email;
+        return { ...booking, canReschedule, attendees: canReschedule ? [{ name: booker.name }] : [] };
       });
     }),
 });

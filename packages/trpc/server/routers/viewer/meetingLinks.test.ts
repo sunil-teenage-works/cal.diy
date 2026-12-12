@@ -9,9 +9,11 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   count: vi.fn(),
   findBookings: vi.fn(),
+  findBooking: vi.fn(),
   book: vi.fn(),
   load: vi.fn(),
   verify: vi.fn(),
+  overlay: vi.fn(),
 }));
 
 vi.mock("@calcom/features/auth/lib/userFromSessionUtils", () => ({ getUserSession: mocks.session }));
@@ -28,11 +30,12 @@ vi.mock("@calcom/features/bookings/lib/meetingLinks", () => ({
 }));
 vi.mock("@calcom/features/di/containers/AvailableSlots", () => ({ getAvailableSlotsService: vi.fn() }));
 vi.mock("@calcom/lib/checkRateLimitAndThrowError", () => ({ checkRateLimitAndThrowError: vi.fn() }));
+vi.mock("./availability/calendarOverlay.handler", () => ({ calendarOverlayHandler: mocks.overlay }));
 vi.mock("@calcom/prisma", () => ({
   prisma: {
     meetingLink: { create: mocks.create },
     user: { count: mocks.count },
-    booking: { findMany: mocks.findBookings },
+    booking: { findMany: mocks.findBookings, findFirst: mocks.findBooking },
   },
   readonlyPrisma: {},
 }));
@@ -130,8 +133,82 @@ describe("Meeting Links", () => {
     await expect(api.myBookings({ email: " Client@Example.com ", code: "123456" })).resolves.toEqual([]);
     expect(mocks.findBookings).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { attendees: { some: { email: { equals: "client@example.com", mode: "insensitive" } } } },
+        where: {
+          meetingLinkId: { not: null },
+          attendees: { some: { email: { equals: "client@example.com", mode: "insensitive" } } },
+        },
       })
     );
+  });
+
+  it("passes notes and distinct guests into the booking service", async () => {
+    const api = await caller();
+    await api.book({
+      ...makeBooking(),
+      notes: "Agenda",
+      guests: [" guest@example.com ", "GUEST@example.com", "client@example.com"],
+    });
+    expect(mocks.book).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bookingData: expect.objectContaining({
+          responses: {
+            name: "Client",
+            email: "client@example.com",
+            notes: "Agenda",
+            guests: ["guest@example.com"],
+          },
+        }),
+      })
+    );
+  });
+
+  it("preserves existing notes and guests when the verified booker reschedules", async () => {
+    const api = await caller();
+    mocks.findBooking.mockResolvedValue({
+      description: "Agenda",
+      responses: { name: "Client", email: "client@example.com", guests: ["guest@example.com"] },
+      attendees: [{ email: "client@example.com" }, { email: "guest@example.com" }],
+    });
+    const input = { ...makeBooking(), rescheduleUid: "original-booking", code: "123456" };
+    await expect(api.book({ ...input, email: "guest@example.com" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await api.book(input);
+    expect(mocks.book).toHaveBeenCalledOnce();
+    expect(mocks.book).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bookingData: expect.objectContaining({
+          responses: {
+            name: "Client",
+            email: "client@example.com",
+            notes: "Agenda",
+            guests: ["guest@example.com"],
+          },
+        }),
+      })
+    );
+  });
+
+  it("returns only conflict bounds through the signed-in attendee's overlay", async () => {
+    const from = new Date("2026-11-01T03:30:00.000Z");
+    const to = new Date("2026-11-01T04:00:00.000Z");
+    mocks.overlay.mockResolvedValue([{ start: from, end: to, title: "Personal event", source: "Calendar" }]);
+    const request = {
+      startTime: from.toISOString(),
+      endTime: to.toISOString(),
+      timeZone: "Asia/Kolkata",
+      calendars: [{ credentialId: 18, externalId: "primary" }],
+    };
+    const api = await caller();
+    await expect(api.overlay(request)).resolves.toEqual([{ start: +from, end: +to }]);
+    expect(mocks.overlay).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ctx: expect.objectContaining({ user: expect.objectContaining({ id: 4 }) }),
+      })
+    );
+    mocks.session.mockResolvedValue({ session: null, user: null });
+    const anonymous = await caller();
+    await expect(anonymous.overlay(request)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(mocks.overlay).toHaveBeenCalledOnce();
   });
 });

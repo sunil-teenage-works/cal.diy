@@ -97,7 +97,6 @@ import { getBookingData } from "../handleNewBooking/getBookingData";
 import { getCustomInputsResponses } from "../handleNewBooking/getCustomInputsResponses";
 import { getEventType } from "../handleNewBooking/getEventType";
 import type { getEventTypeResponse } from "../handleNewBooking/getEventTypesFromDB";
-import type { MeetingLinkSchedule } from "../meetingLinks";
 import { getLocationValuesForDb } from "../handleNewBooking/getLocationValuesForDb";
 import { getRequiresConfirmationFlags } from "../handleNewBooking/getRequiresConfirmationFlags";
 import { getSeatedBooking } from "../handleNewBooking/getSeatedBooking";
@@ -112,6 +111,8 @@ import { validateBookingTimeIsNotOutOfBounds } from "../handleNewBooking/validat
 import { validateEventLength } from "../handleNewBooking/validateEventLength";
 import handleSeats from "../handleSeats/handleSeats";
 import type { IBookingService } from "../interfaces/IBookingService";
+import { MEETING_LINK_ORGANIZER } from "../meetingLinkBrand";
+import type { MeetingLinkSchedule } from "../meetingLinks";
 import type { BookingEventHandlerService } from "../onBookingEvents/BookingEventHandlerService";
 import type { BookingRescheduledPayload } from "../onBookingEvents/types";
 import { isWithinMinimumRescheduleNotice } from "../reschedule/isWithinMinimumRescheduleNotice";
@@ -1310,7 +1311,7 @@ async function handler(
     // we send on behalf of team if >1 round robin attendee | collective
     teamName: eventType.schedulingType === "COLLECTIVE" || users.length > 1 ? eventType.team?.name : null,
     // TODO: Can we have an unnamed organizer? If not, I would really like to throw an error here.
-    host: organizerUser.name || "Nameless",
+    host: meetingLink ? MEETING_LINK_ORGANIZER : organizerUser.name || "Nameless",
     location: bookingLocation,
     eventDuration: dayjs(reqBody.end).diff(reqBody.start, "minutes"),
     bookingFields: { ...responses },
@@ -1335,7 +1336,8 @@ async function handler(
   });
 
   const organizerOrganizationId = organizerOrganizationProfile?.organizationId;
-  const bookerUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  const webappUrl = process.env.NEXT_PUBLIC_WEBAPP_URL || "https://app.cal.com";
+  const bookerUrl = meetingLink ? new URL("/book", webappUrl).href : webappUrl;
 
   const destinationCalendar = eventType.destinationCalendar
     ? [eventType.destinationCalendar]
@@ -1382,10 +1384,10 @@ async function handler(
     type: eventType.slug,
     organizer: {
       id: organizerUser.id,
-      name: organizerUser.name || "Nameless",
+      name: meetingLink ? MEETING_LINK_ORGANIZER : organizerUser.name || "Nameless",
       email: organizerEmail,
-      username: organizerUser.username || undefined,
-      usernameInOrg: organizerOrganizationProfile?.username || undefined,
+      username: meetingLink ? undefined : organizerUser.username || undefined,
+      usernameInOrg: meetingLink ? undefined : organizerOrganizationProfile?.username || undefined,
       timeZone: organizerUser.timeZone,
       language: { translate: tOrganizer, locale: organizerUser.locale ?? "en" },
       timeFormat: getTimeFormatStringFromUserTimeFormat(organizerUser.timeFormat),
@@ -1764,6 +1766,10 @@ async function handler(
       evt = CalendarEventBuilder.fromEvent(evt)
         .withUid(booking.uid ?? null)
         .build();
+
+      if (meetingLink && evt.team) {
+        evt.team = { ...evt.team, members: evt.team.members.map((member) => ({ ...member, name: MEETING_LINK_ORGANIZER })) };
+      }
 
       evt = CalendarEventBuilder.fromEvent(evt)
         .withOneTimePassword(booking.oneTimePassword ?? null)
@@ -2679,7 +2685,9 @@ export class RegularBookingService implements IBookingService {
   }
 
   async bookMeetingLink(input: {
-    bookingData: CreateRegularBookingData & { responses: { name: string; email: string } };
+    bookingData: CreateRegularBookingData & {
+      responses: { name: string; email: string; notes?: string; guests?: string[] };
+    };
     meetingLink: MeetingLinkSchedule & { bookedByAdminId?: number; title: string };
     bookingMeta?: CreateBookingMeta;
   }) {
